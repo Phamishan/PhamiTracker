@@ -100,4 +100,16 @@ void main() {
     expect(main.lines, ['14 games · +61 RR', '57% wins', 'K/D 1.40']);
     expect(cards.firstWhere((c) => c.kicker == 'On fire').title, 'longest win streak');
   });
+
+  test('Wrapped opens only in the last week of the split / act, with 5+ games', () {
+    final split = _split(); // ends 15 Dec 19:00, 141 games
+    expect(wrappedOpen(split, now: DateTime(2026, 12, 8, 18)), isFalse); // 7 days and 1 hour left
+    expect(wrappedOpen(split, now: DateTime(2026, 12, 8, 20)), isTrue);
+    expect(wrappedOpen(split, now: DateTime(2026, 12, 15, 18)), isTrue);
+    expect(wrappedOpen(split, now: DateTime(2026, 12, 15, 20)), isFalse); // over
+    final few = PeriodStats.tryParse({'kind': 'split', 'name': 'S', 'games': 4, 'end': DateTime(2026, 12, 15, 19).millisecondsSinceEpoch})!;
+    expect(wrappedOpen(few, now: DateTime(2026, 12, 12)), isFalse);
+    final noEnd = PeriodStats.tryParse({'kind': 'recent', 'name': 'Last 90 days', 'games': 40})!;
+    expect(wrappedOpen(noEnd, now: DateTime(2026, 12, 12)), isFalse);
+  });
 }

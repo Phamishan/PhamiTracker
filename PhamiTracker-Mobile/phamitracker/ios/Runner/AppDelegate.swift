@@ -45,6 +45,13 @@ struct PhamiSessionAttributes: ActivityAttributes {
   /// Waiting for iOS to hand over the push token (see the phamitracker/notifications channel).
   private var pendingPushToken: FlutterResult?
 
+  /// Tapped notifications go to Flutter on this channel ("opened").
+  private var notificationsChannel: FlutterMethodChannel?
+
+  /// A tapped notification Flutter hasn't taken yet (the tap that launched the app arrives before
+  /// Flutter listens): it asks for it with "takeOpened".
+  private var pendingOpen: [String: Any]?
+
   override func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
     pendingPushToken?(deviceToken.map { String(format: "%02x", $0) }.joined())
@@ -63,6 +70,27 @@ struct PhamiSessionAttributes: ActivityAttributes {
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
     completionHandler([.banner, .list, .sound])
+  }
+
+  /// A notification was tapped: its "open" (and game / player) go to Flutter, which shows it.
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    var payload: [String: Any] = [:]
+    for (key, value) in response.notification.request.content.userInfo {
+      if let key = key as? String, key != "aps" { payload[key] = value }
+    }
+    if payload["open"] != nil {
+      pendingOpen = payload
+      // Delivered if Flutter is listening; otherwise it stays pending until "takeOpened".
+      notificationsChannel?.invokeMethod("opened", arguments: payload) { [weak self] reply in
+        if let reply = reply as? NSObject, reply === FlutterMethodNotImplemented { return }
+        self?.pendingOpen = nil
+      }
+    }
+    completionHandler()
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -89,7 +117,14 @@ struct PhamiSessionAttributes: ActivityAttributes {
     // Push notifications about favourites: asks permission, then returns the APNs token (hex),
     // or nil if the user said no. Flutter registers it with the worker.
     let notifications = FlutterMethodChannel(name: "phamitracker/notifications", binaryMessenger: registrar.messenger())
+    notificationsChannel = notifications
     notifications.setMethodCallHandler { [weak self] call, result in
+      if call.method == "takeOpened" {
+        // The tap that launched the app, if any.
+        result(self?.pendingOpen)
+        self?.pendingOpen = nil
+        return
+      }
       guard call.method == "requestToken" else {
         result(FlutterMethodNotImplemented)
         return

@@ -163,6 +163,8 @@ void main() {
       await s.setGoal(Game.apex, label: 'Platinum IV', targetScore: 8500);
       await Future<void>.delayed(Duration.zero);
       expect(bodies.last, contains('"goals":[{"playerId":"apex-1","label":"Platinum IV","targetScore":8500}]'));
+    // Your own accounts too, for "your Wrapped is ready".
+    expect(bodies.last, contains('"accounts":[{"game":"apex","playerId":"apex-1"}]'));
     });
   });
 

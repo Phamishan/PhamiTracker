@@ -78,23 +78,42 @@ export async function fetchApexSeason() {
 
 /**
  * Dates read off the game, set in wrangler.toml ([vars] APEX_SEASON / APEX_SPLIT /
- * APEX_SPLIT_START / APEX_SPLIT_END). They win over the scraped ones until the split ends, then
- * scraping takes over again. For when apexseasons.online is behind or wrong.
+ * APEX_SPLIT_START / APEX_SPLIT_END). They win over the scraped ones until the split ends.
+ * APEX_NEXT_SPLIT / _START / _END (and APEX_NEXT_SEASON if it's a new season) take over from
+ * there, with the first split as the "last split"; after both, scraping takes over again. For
+ * when apexseasons.online is behind or wrong.
  */
 export function applySeasonOverride(season, env, now = Date.now()) {
-  const end = Date.parse(env.APEX_SPLIT_END ?? "");
-  if (!Number.isFinite(end) || end <= now) return season;
-  const start = Date.parse(env.APEX_SPLIT_START ?? "");
-  const split = Number(env.APEX_SPLIT);
-  return {
+  const split = (prefix) => {
+    const start = Date.parse(env[`${prefix}_START`] ?? "");
+    const end = Date.parse(env[`${prefix}_END`] ?? "");
+    const number = Number(env[prefix]);
+    return Number.isFinite(end)
+      ? { start: Number.isFinite(start) ? start : null, end, number: Number.isFinite(number) && number > 0 ? number : null }
+      : null;
+  };
+  const first = split("APEX_SPLIT");
+  const next = split("APEX_NEXT_SPLIT");
+  const override = (s, seasonName, previous) => ({
     ...(season ?? {}),
-    season: env.APEX_SEASON || season?.season || null,
-    split: Number.isFinite(split) && split > 0 ? split : season?.split ?? null,
-    splitStart: Number.isFinite(start) ? start : season?.splitStart ?? null,
-    splitEnd: end,
+    season: seasonName || season?.season || null,
+    split: s.number ?? season?.split ?? null,
+    splitStart: s.start ?? season?.splitStart ?? null,
+    splitEnd: s.end,
     estimated: false,
     source: "wrangler.toml",
-  };
+    ...(previous ? { previous } : {}),
+  });
+  if (first && first.end > now) return override(first, env.APEX_SEASON);
+  if (next && next.end > now && (next.start ?? 0) <= now) {
+    return override(next, env.APEX_NEXT_SEASON || env.APEX_SEASON, first && {
+      season: env.APEX_SEASON || season?.season || null,
+      split: first.number,
+      start: first.start,
+      end: first.end,
+    });
+  }
+  return season;
 }
 
 /** Cached season info. Keeps serving the last good copy if the site is down or changes. */

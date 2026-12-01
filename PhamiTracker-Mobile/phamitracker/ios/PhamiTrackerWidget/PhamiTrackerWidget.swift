@@ -398,7 +398,13 @@ struct Snapshot: Codable {
 
     /// Same rule as the app: 45 minutes after the last Apex game, 120 after a VALORANT game's start.
     func isOver(_ game: TrackedGame, now: Date = .now) -> Bool {
-      now.timeIntervalSince(endDate) >= (game == .valorant ? 120 : 45) * 60
+      let minutes: Double
+      switch game {
+      case .valorant: minutes = 120
+      case .lol: minutes = 90
+      case .apex: minutes = 45
+      }
+      return now.timeIntervalSince(endDate) >= minutes * 60
     }
   }
 

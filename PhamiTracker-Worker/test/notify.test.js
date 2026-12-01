@@ -280,6 +280,11 @@ test("following a player: register, then their rank up is pushed as a normal not
   assert.equal(rankUp.headers["apns-push-type"], "alert");
   assert.equal(rankUp.headers["apns-topic"], "phamishan.phamitracker");
   assert.ok(rankUp.url.endsWith("ab".repeat(32)));
+  // Tapping it opens their profile.
+  assert.equal(rankUp.body.open, "player");
+  assert.equal(rankUp.body.player.game, "apex");
+  assert.equal(rankUp.body.player.name, "PH4M1");
+  assert.equal(rankUp.body.player.platform, "PC");
 
   // Favourite-only players are checked every 5 minutes at most.
   const after = DB.raw
@@ -350,6 +355,7 @@ test("goal reached: pushed once to the phone that set it, when the score crosses
   assert.equal(goal.length, 1);
   assert.match(goal[0].body.aps.alert.body, /^You hit Gold II \(7,010 RP\)\n./);
   assert.ok(goal[0].url.endsWith("ef".repeat(32)));
+  assert.deepEqual([goal[0].body.open, goal[0].body.game], ["home", "apex"]);
 
   // Already above it: no repeat.
   DB.raw.prepare("UPDATE players SET last_polled_at = NULL WHERE id = 'p1'").run();

@@ -120,7 +120,8 @@ String? goalIconUrl(Game game, int targetScore, {String? label}) {
   if (game == Game.valorant) return valorantTierIcon((targetScore ~/ 100 + 3).clamp(3, 27));
   if (game == Game.lol) {
     final tier = rankAt(game, targetScore).label.split(' ').first.toLowerCase();
-    return 'https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-$tier.png';
+    // The tightly cropped crest (the ranked-emblem art has the crest in 8% of a wide canvas).
+    return 'https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-shared-components/global/default/$tier.png';
   }
   // Apex art is named like "diamond3.png" / "master.png" on apexlegendsapi.com.
   final [tier, ...division] = rankAt(game, targetScore).label.split(' ');

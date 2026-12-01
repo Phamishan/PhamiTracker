@@ -228,7 +228,10 @@ class GoalCard extends StatelessWidget {
     final remaining = goal.remaining(current);
     final pace = summary?.pacePerDay;
     final days = pace != null && pace > 0 && remaining > 0 ? (remaining / pace).ceil() : null;
+    // Apex: the split from its season dates. VALORANT and LOL: the act / split their recap uses.
+    final split = summary?.split;
     final paceText = summary?.season?.goalPace(remaining, game.unit) ??
+        (split?.end == null ? null : periodPace(split!.end!, split.noun, remaining, game.unit)) ??
         switch ((pace, days)) {
           (final p?, final d?) => '~$p ${game.unit}/day · $d ${d == 1 ? 'day' : 'days'}',
           (final p?, _) when p <= 0 => 'Pace: ${signed(p)} ${game.unit}/day',

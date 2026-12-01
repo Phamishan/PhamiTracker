@@ -366,4 +366,12 @@ void main() {
     expect(find.byTooltip('Share'), findsNWidgets(2));
     expect(find.byType(TrackerCard), findsNWidgets(3));
   });
+
+  test('goal pace: VALORANT counts down to the end of the act, like Apex does to the split', () {
+    final now = DateTime(2026, 12, 1, 12);
+    expect(periodPace(DateTime(2027, 1, 6, 1), 'Act', 156, 'RR', now: now), 'Act ends in 35d · ~5 RR/day');
+    expect(periodPace(DateTime(2027, 1, 6, 1), 'Act', 0, 'RR', now: now), 'Act ends in 35d');
+    expect(periodPace(DateTime(2026, 12, 1, 20), 'Split', 100, 'LP', now: now), 'Split ends in 8h · ~100 LP/day');
+    expect(periodPace(DateTime(2026, 11, 30), 'Act', 100, 'RR', now: now), isNull);
+  });
 }

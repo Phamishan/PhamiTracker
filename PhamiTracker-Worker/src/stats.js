@@ -218,14 +218,17 @@ export function wrappedStats(sorted, games, { game = "apex", startScore } = {}) 
  * once they've ended and last 30-45 minutes, so it needs room for a whole next game plus queue;
  * Apex games are short (and Apex also reports "in match").
  */
-export const sessionIdleMs = (game) => (game === "valorant" ? 75 : 45) * MINUTE;
+export const sessionIdleMs = (game) => (game === "valorant" || game === "lol" ? 75 : 45) * MINUTE;
 
 /**
  * Two games this far apart (by their timestamps) are in different sessions. Same rule as the app
  * (Session.gapFor in insights.dart), the Last Session widget and the Live Activity.
  * VALORANT times are game starts, so its gap also allows for a game's length.
  */
-export const sessionGapMs = (game) => (game === "valorant" ? sessionIdleMs(game) + 45 * MINUTE : sessionIdleMs(game));
+// LOL game times are when a game ended, but a game (25-45 min) plus queue and champ select can put
+// two back-to-back games 50+ minutes apart: 90 minutes keeps an evening in one session.
+export const sessionGapMs = (game) =>
+  ({ valorant: sessionIdleMs(game) + 45 * MINUTE, lol: 90 * MINUTE })[game] ?? sessionIdleMs(game);
 
 /**
  * The player's most recent session from newest-first match rows, for the Last Session widget.

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/account.dart';
+import '../models/cs2.dart';
 import '../models/game.dart';
 import '../models/player_query.dart';
 import '../models/ranks.dart';
@@ -26,6 +27,18 @@ class AppState extends ChangeNotifier {
        liveActivities = liveActivities ?? LiveActivityService(),
        notifications = notifications ?? NotificationService() {
     _load();
+    this.notifications.listen(_opened);
+  }
+
+  /// A tapped notification for the home screen to open (it clears it).
+  NotificationTarget? opening;
+
+  void _opened(NotificationTarget target) {
+    // The game's tab first, so the Wrapped / goal shows on the right one.
+    final game = target.game;
+    if (target.kind != 'player' && game != null) selectGame(game);
+    opening = target;
+    notifyListeners();
   }
 
   /// How often the open app re-asks the worker. The worker polls the game APIs every minute
@@ -134,6 +147,9 @@ class AppState extends ChangeNotifier {
 
   void _load() {
     _game = Game.fromId(_prefs.getString('game'));
+    cs2Tab = _prefs.getString('game') == 'cs2';
+    final cs2 = _prefs.getString('cs2.link');
+    if (cs2 != null) cs2Link = Cs2Link.fromJson(jsonDecode(cs2) as Map<String, dynamic>);
     for (final game in Game.values) {
       final account = _prefs.getString('account.${game.id}');
       if (account != null)
@@ -243,6 +259,9 @@ class AppState extends ChangeNotifier {
             if (accounts[game] case final account?)
               {'playerId': account.playerId, 'label': goal.label, 'targetScore': goal.targetScore},
         ],
+        accounts: [
+          for (final MapEntry(key: game, value: account) in accounts.entries) {'game': game.id, 'playerId': account.playerId},
+        ],
       );
     } on TrackerApiException {
       // Offline or the worker is down: the next change or launch tries again.
@@ -338,14 +357,81 @@ class AppState extends ChangeNotifier {
   }
 
   void selectGame(Game game) {
-    if (game == _game) return;
+    if (game == _game && !cs2Tab) return;
     _game = game;
+    cs2Tab = false;
     _prefs.setString('game', game.id);
     notifyListeners();
     refresh();
   }
 
+  // MARK: CS2
+  //
+  // CS2 is looked up live (Leetify's guidelines don't allow storing its data), so it isn't one of
+  // the tracked [Game]s: it has its own tab, link and dashboard, and only the link is saved.
+
+  /// The CS2 tab is showing (instead of [game]).
+  bool cs2Tab = false;
+  Cs2Link? cs2Link;
+
+  /// Your CS2 profile, fetched fresh (kept in memory only).
+  Cs2Profile? cs2Profile;
+  String? cs2Error;
+  bool cs2Loading = false;
+  DateTime? _cs2FetchedAt;
+
+  void selectCs2() {
+    if (cs2Tab) return;
+    cs2Tab = true;
+    _prefs.setString('game', 'cs2');
+    notifyListeners();
+    refreshCs2();
+  }
+
+  /// Looks the profile up and remembers it as yours. Throws [TrackerApiException] if not found.
+  Future<void> linkCs2(Cs2Source source, String query) async {
+    final profile = await api.cs2Profile(source, query.trim());
+    cs2Link = Cs2Link(source: source, query: query.trim(), name: profile.name);
+    cs2Profile = profile;
+    cs2Error = null;
+    _cs2FetchedAt = DateTime.now();
+    cs2Tab = true;
+    await _prefs.setString('cs2.link', jsonEncode(cs2Link!.toJson()));
+    await _prefs.setString('game', 'cs2');
+    notifyListeners();
+  }
+
+  Future<void> unlinkCs2() async {
+    cs2Link = null;
+    cs2Profile = null;
+    cs2Error = null;
+    await _prefs.remove('cs2.link');
+    notifyListeners();
+  }
+
+  /// Fetches your CS2 profile again. The worker caches it for 10 minutes, so the 30-second live
+  /// refresh only asks every couple of minutes unless [force]d (pull to refresh).
+  Future<void> refreshCs2({bool force = false}) async {
+    final link = cs2Link;
+    if (link == null || cs2Loading) return;
+    final fetched = _cs2FetchedAt;
+    if (!force && cs2Profile != null && fetched != null && DateTime.now().difference(fetched) < const Duration(minutes: 2)) return;
+    cs2Loading = true;
+    notifyListeners();
+    try {
+      cs2Profile = await api.cs2Profile(link.source, link.query);
+      cs2Error = null;
+      _cs2FetchedAt = DateTime.now();
+    } on TrackerApiException catch (e) {
+      cs2Error = e.message;
+    } finally {
+      cs2Loading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> refresh([Game? which]) async {
+    if (which == null && cs2Tab) return refreshCs2();
     final game = which ?? _game;
     final account = accounts[game];
     final loads = <Future<void>>[];
@@ -377,6 +463,7 @@ class AppState extends ChangeNotifier {
 
   /// Pull-to-refresh: everything, including the selected chart range.
   Future<void> refreshAll() async {
+    if (cs2Tab) return refreshCs2(force: true);
     await Future.wait([refresh(), _loadClimb(_game, force: true), _loadBreakdown(_game, force: true)]);
   }
 
@@ -418,6 +505,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await refresh(game);
     if (liveActivityEnabled) await _syncLive();
+    unawaited(_syncNotifications());
   }
 
   Future<void> unlink(Game game) async {
@@ -432,6 +520,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     _syncWidgets();
     if (liveActivityEnabled) unawaited(_syncLive());
+    unawaited(_syncNotifications());
     if (account != null) {
       // Lets the worker stop polling it. Not fatal if it fails: it goes idle after a few weeks.
       unawaited(api.unlink(account.playerId).catchError((Object _) {}));

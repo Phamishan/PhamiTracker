@@ -71,10 +71,13 @@ export function lolRankName(tier, division) {
   return APEX_TIERS.includes(t) ? title(t) : `${title(t)} ${division ?? ""}`.trim();
 }
 
-/** Ranked emblem art from CommunityDragon. */
+/**
+ * Rank crest from CommunityDragon: a 500x500 image the crest fills. (The ranked-emblem art is a
+ * 2560x1440 canvas with the crest in 8% of it, which shows up tiny.)
+ */
 export const lolRankIcon = (tier) =>
   tier
-    ? `https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-${String(tier).toLowerCase()}.png`
+    ? `https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-shared-components/global/default/${String(tier).toLowerCase()}.png`
     : null;
 
 /** A champion's square icon from CommunityDragon. */

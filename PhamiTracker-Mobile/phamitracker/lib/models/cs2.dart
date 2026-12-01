@@ -1,0 +1,338 @@
+import 'package:flutter/painting.dart';
+
+/// Where a CS2 profile comes from. Both are looked up live; nothing is stored (Leetify's rules).
+enum Cs2Source {
+  leetify('Leetify', 'Steam profile link or Steam ID'),
+  faceit('FACEIT', 'FACEIT nickname');
+
+  const Cs2Source(this.label, this.hint);
+
+  final String label;
+  final String hint;
+  String get id => name;
+}
+
+int? _int(Object? v) => v is num ? v.round() : int.tryParse('$v');
+double? _double(Object? v) => v is num ? v.toDouble() : double.tryParse('$v');
+DateTime? _time(Object? v) => v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+
+/// Your own CS2 profile: only what to look up (source + Steam link / nickname) and the name.
+/// Leetify's data itself is never saved (its guidelines); it's fetched fresh each time.
+class Cs2Link {
+  const Cs2Link({required this.source, required this.query, required this.name});
+
+  final Cs2Source source;
+
+  /// The Steam link / Steam ID (Leetify) or FACEIT nickname that was linked.
+  final String query;
+  final String name;
+
+  Map<String, dynamic> toJson() => {'source': source.id, 'query': query, 'name': name};
+
+  factory Cs2Link.fromJson(Map<String, dynamic> json) => Cs2Link(
+        source: json['source'] == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify,
+        query: json['query'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+      );
+}
+
+/// A CS2 player (GET /v1/cs2/leetify or /v1/cs2/faceit).
+class Cs2Profile {
+  const Cs2Profile({
+    required this.source,
+    required this.name,
+    required this.url,
+    this.id,
+    this.steam64,
+    this.avatar,
+    this.country,
+    this.region,
+    this.premier,
+    this.faceitLevel,
+    this.faceitElo,
+    this.wingman,
+    this.winrate,
+    this.totalMatches,
+    this.aim,
+    this.positioning,
+    this.utility,
+    this.competitive = const [],
+    this.matches = const [],
+  });
+
+  final Cs2Source source;
+  final String name;
+
+  /// Leetify / FACEIT profile page ("View on Leetify").
+  final String url;
+  final String? id;
+  final String? steam64;
+  final String? avatar;
+  final String? country;
+  final String? region;
+
+  /// CS Rating in Premier.
+  final int? premier;
+  final int? faceitLevel;
+  final int? faceitElo;
+
+  /// Wingman skill group (1-18).
+  final int? wingman;
+
+  /// 0-1 (Leetify).
+  final double? winrate;
+  final int? totalMatches;
+
+  /// Leetify's 0-100 ratings, as Leetify gives them.
+  final double? aim;
+  final double? positioning;
+  final double? utility;
+
+  /// Competitive skill group per map.
+  final List<({String map, int rank})> competitive;
+  final List<Cs2Match> matches;
+
+  factory Cs2Profile.fromJson(Map<String, dynamic> json) {
+    final ratings = json['ratings'] as Map<String, dynamic>?;
+    return Cs2Profile(
+      source: json['source'] == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify,
+      name: json['name'] as String? ?? 'Player',
+      url: json['url'] as String? ?? '',
+      id: json['id'] as String?,
+      steam64: json['steam64'] as String?,
+      avatar: json['avatar'] as String?,
+      country: json['country'] as String?,
+      region: json['region'] as String?,
+      premier: _int(json['premier']),
+      faceitLevel: _int(json['faceitLevel']),
+      faceitElo: _int(json['faceitElo']),
+      wingman: _int(json['wingman']),
+      winrate: _double(json['winrate']),
+      totalMatches: _int(json['totalMatches']),
+      aim: _double(ratings?['aim']),
+      positioning: _double(ratings?['positioning']),
+      utility: _double(ratings?['utility']),
+      competitive: [
+        for (final c in (json['competitive'] as List? ?? const []))
+          if (c is Map && c['map'] != null && _int(c['rank']) != null) (map: c['map'] as String, rank: _int(c['rank'])!),
+      ],
+      matches: [for (final m in (json['matches'] as List? ?? const [])) Cs2Match.fromJson(m as Map<String, dynamic>)],
+    );
+  }
+}
+
+/// One recent match: map, score, result, and the rank after it (Leetify) or K/D/A (FACEIT).
+class Cs2Match {
+  const Cs2Match({
+    required this.id,
+    this.finishedAt,
+    this.kind,
+    this.map,
+    this.won,
+    this.score,
+    this.rank,
+    this.kills,
+    this.deaths,
+    this.assists,
+    this.adr,
+  });
+
+  final String id;
+  final DateTime? finishedAt;
+
+  /// premier / faceit / wingman / competitive / ...
+  final String? kind;
+  final String? map;
+
+  /// Null for a tie or an unknown result.
+  final bool? won;
+  final List<int>? score;
+
+  /// Rank after the match: CS Rating (Premier) or FACEIT Elo.
+  final int? rank;
+  final int? kills;
+  final int? deaths;
+  final int? assists;
+  final double? adr;
+
+  factory Cs2Match.fromJson(Map<String, dynamic> json) => Cs2Match(
+        id: '${json['id']}',
+        finishedAt: _time(json['finishedAt']),
+        kind: json['kind'] as String?,
+        map: json['map'] as String?,
+        won: switch ('${json['outcome']}'.toLowerCase()) { 'win' => true, 'loss' || 'lose' || 'lost' => false, _ => null },
+        score: (json['score'] as List?)?.map((v) => _int(v) ?? 0).toList(),
+        rank: _int(json['rank']),
+        kills: _int(json['kills']),
+        deaths: _int(json['deaths']),
+        assists: _int(json['assists']),
+        adr: _double(json['adr']),
+      );
+
+  /// "Premier", "FACEIT", ...
+  String get kindLabel => switch (kind) {
+        'premier' => 'Premier',
+        'faceit' => 'FACEIT',
+        'wingman' => 'Wingman',
+        'competitive' => 'Competitive',
+        'hltv' => 'HLTV',
+        null => 'Match',
+        final k => k[0].toUpperCase() + k.substring(1),
+      };
+}
+
+/// A CS2 match's scoreboard (GET /v1/cs2/<source>/matches/:id).
+class Cs2Scoreboard {
+  const Cs2Scoreboard({required this.source, required this.teams, required this.players, required this.statLabel, this.map});
+
+  final Cs2Source source;
+  final String? map;
+  final List<({String id, bool? won, int? rounds})> teams;
+  final List<Cs2ScoreboardPlayer> players;
+
+  /// Leetify: "DPR" (its damage per round), FACEIT: "ADR".
+  final String statLabel;
+
+  factory Cs2Scoreboard.fromJson(Map<String, dynamic> json) => Cs2Scoreboard(
+        source: json['source'] == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify,
+        map: json['map'] as String?,
+        statLabel: json['statLabel'] as String? ?? 'ADR',
+        teams: [
+          for (final t in (json['teams'] as List? ?? const []))
+            (id: '${(t as Map)['id']}', won: t['won'] as bool?, rounds: _int(t['roundsWon'])),
+        ],
+        players: [
+          for (final p in (json['players'] as List? ?? const []))
+            Cs2ScoreboardPlayer(
+              id: (p as Map)['id'] as String?,
+              name: p['name'] as String? ?? 'Player',
+              team: '${p['team']}',
+              kills: _int(p['kills']) ?? 0,
+              deaths: _int(p['deaths']) ?? 0,
+              assists: _int(p['assists']) ?? 0,
+              stat: _int(p['stat']),
+            ),
+        ],
+      );
+}
+
+class Cs2ScoreboardPlayer {
+  const Cs2ScoreboardPlayer({required this.name, required this.team, required this.kills, required this.deaths, required this.assists, this.id, this.stat});
+
+  /// Steam64 ID (Leetify) or FACEIT player id.
+  final String? id;
+  final String name;
+  final String team;
+  final int kills;
+  final int deaths;
+  final int assists;
+  final int? stat;
+}
+
+/// CS Rating colours, in the game's bands (grey < 5,000 ... gold 30,000+).
+Color premierColor(int rating) => switch (rating) {
+      < 5000 => const Color(0xFFB0C3D9),
+      < 10000 => const Color(0xFF5E98D9),
+      < 15000 => const Color(0xFF4B69FF),
+      < 20000 => const Color(0xFF8847FF),
+      < 25000 => const Color(0xFFD32CE6),
+      < 30000 => const Color(0xFFEB4B4B),
+      _ => const Color(0xFFFFD700),
+    };
+
+/// FACEIT level colours (1 grey, 2-3 green, 4-7 yellow, 8-9 orange, 10 red).
+Color faceitLevelColor(int level) => switch (level) {
+      <= 1 => const Color(0xFFEEEEEE),
+      <= 3 => const Color(0xFF1CE400),
+      <= 7 => const Color(0xFFFFC800),
+      <= 9 => const Color(0xFFFF6309),
+      _ => const Color(0xFFFE1F00),
+    };
+
+/// Competitive / Wingman skill groups 1-18.
+const cs2SkillGroups = [
+  'Silver I', 'Silver II', 'Silver III', 'Silver IV', 'Silver Elite', 'Silver Elite Master',
+  'Gold Nova I', 'Gold Nova II', 'Gold Nova III', 'Gold Nova Master',
+  'Master Guardian I', 'Master Guardian II', 'Master Guardian Elite', 'Distinguished Master Guardian',
+  'Legendary Eagle', 'Legendary Eagle Master', 'Supreme Master First Class', 'The Global Elite',
+];
+
+String? skillGroup(int? rank) => rank == null || rank < 1 || rank > 18 ? null : cs2SkillGroups[rank - 1];
+
+/// CS2's colour in PhamiTracker.
+const cs2Color = Color(0xFFDE9B35);
+
+/// Leetify's pink, for its "View on Leetify" links (its guidelines).
+const leetifyPink = Color(0xFFF84982);
+
+/// FACEIT's orange, for "View on FACEIT".
+const faceitOrange = Color(0xFFFF5500);
+
+
+/// A CS2 session, counted from the recent matches each time (nothing is stored): matches ending
+/// less than [gap] apart. The rating change per match is its rating after the match minus after
+/// the one before it (Premier, or FACEIT Elo).
+class Cs2Session {
+  const Cs2Session(this.matches, this.deltas);
+
+  /// A match ends 35-50 minutes after the last one when playing back to back (CS2 times are when
+  /// a match finished), so 90 minutes keeps an evening in one session.
+  static const gap = Duration(minutes: 90);
+
+  /// Oldest first.
+  final List<Cs2Match> matches;
+
+  /// Rating change for each match (null when there's no rating to compare with).
+  final List<int?> deltas;
+
+  DateTime get start => matches.first.finishedAt!;
+  DateTime get end => matches.last.finishedAt!;
+  int get wins => matches.where((m) => m.won == true).length;
+  int get losses => matches.where((m) => m.won == false).length;
+  Iterable<int> get _known => deltas.nonNulls;
+
+  /// Total rating change, null when no match had one.
+  int? get net => _known.isEmpty ? null : _known.reduce((a, b) => a + b);
+  int? get best => _known.isEmpty ? null : _known.reduce((a, b) => a > b ? a : b);
+  int? get worst => _known.isEmpty ? null : _known.reduce((a, b) => a < b ? a : b);
+
+  /// Rating after the last rated match, and before the first one with a known change.
+  int? get endRating => [for (final m in matches.reversed) ?m.rank].firstOrNull;
+  int? get startRating {
+    for (final (i, m) in matches.indexed) {
+      if (m.rank != null && deltas[i] != null) return m.rank! - deltas[i]!;
+    }
+    return null;
+  }
+
+  int? get kills => matches.any((m) => m.kills != null) ? matches.fold<int>(0, (s, m) => s + (m.kills ?? 0)) : null;
+  int? get deaths => matches.any((m) => m.deaths != null) ? matches.fold<int>(0, (s, m) => s + (m.deaths ?? 0)) : null;
+
+  bool isOver(DateTime now) => now.difference(end) >= gap;
+}
+
+/// The sessions in a profile's recent matches, newest first. [kind]: which rating the changes
+/// follow ("premier" or "faceit"); other matches count as games without a change.
+List<Cs2Session> cs2Sessions(List<Cs2Match> recent, {required String kind}) {
+  final played = [for (final m in recent) if (m.finishedAt != null) m]..sort((a, b) => a.finishedAt!.compareTo(b.finishedAt!));
+  // Each match's change against the previous match with that rating.
+  final deltas = <int?>[];
+  int? last;
+  for (final m in played) {
+    if (m.kind == kind && m.rank != null) {
+      deltas.add(last == null ? null : m.rank! - last);
+      last = m.rank;
+    } else {
+      deltas.add(null);
+    }
+  }
+  final sessions = <Cs2Session>[];
+  var end = played.length;
+  for (var i = played.length - 1; i >= 0; i--) {
+    if (i == 0 || played[i].finishedAt!.difference(played[i - 1].finishedAt!) >= Cs2Session.gap) {
+      sessions.add(Cs2Session(played.sublist(i, end), deltas.sublist(i, end)));
+      end = i;
+    }
+  }
+  return sessions;
+}

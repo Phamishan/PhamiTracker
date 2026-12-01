@@ -9,6 +9,18 @@ import '../widgets/insight_cards.dart';
 
 final _number = NumberFormat.decimalPattern();
 
+/// Wrapped opens in the last week of a split / act (the worker's WRAPPED_WINDOW_MS), when there
+/// are enough games to say something.
+const wrappedWindow = Duration(days: 7);
+const wrappedMinGames = 5;
+
+bool wrappedOpen(PeriodStats p, {DateTime? now}) {
+  final end = p.end;
+  if (end == null || p.games < wrappedMinGames) return false;
+  final t = now ?? DateTime.now();
+  return !t.isBefore(end.subtract(wrappedWindow)) && t.isBefore(end);
+}
+
 /// Split / act Wrapped: story cards to swipe (or tap) through, each one shareable as an image.
 class WrappedPage extends StatefulWidget {
   const WrappedPage({super.key, required this.game, required this.period, required this.player, this.finished = false});

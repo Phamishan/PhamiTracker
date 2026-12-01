@@ -424,18 +424,19 @@ class SeasonInfo {
   }
 
   /// "Split ends in 22d · ~116 RP/day": the daily pace needed to reach [remaining] before the reset.
-  String? goalPace(int remaining, String unit, {DateTime? now}) {
-    final end = splitEnd;
-    if (end == null) return null;
-    final left = end.difference(now ?? DateTime.now());
-    if (left.isNegative) return null;
-    final ends = left.inHours < 24
-        ? 'Split ends in ${left.inHours}h'
-        : 'Split ends in ${left.inDays}d';
-    if (remaining <= 0) return ends;
-    final days = left.inHours < 24 ? 1 : left.inDays;
-    return '$ends · ~${(remaining / days).ceil()} $unit/day';
-  }
+  String? goalPace(int remaining, String unit, {DateTime? now}) =>
+      splitEnd == null ? null : periodPace(splitEnd!, 'Split', remaining, unit, now: now);
+}
+
+/// "Split ends in 14d · ~45 RP/day" / "Act ends in 36d · ~5 RR/day": what's left of the split or
+/// act, and how much a day reaches the goal by then. Null once it has ended.
+String? periodPace(DateTime end, String noun, int remaining, String unit, {DateTime? now}) {
+  final left = end.difference(now ?? DateTime.now());
+  if (left.isNegative) return null;
+  final ends = left.inHours < 24 ? '$noun ends in ${left.inHours}h' : '$noun ends in ${left.inDays}d';
+  if (remaining <= 0) return ends;
+  final days = left.inHours < 24 ? 1 : left.inDays;
+  return '$ends · ~${(remaining / days).ceil()} $unit/day';
 }
 
 /// Official VALORANT rank art (valorant-api.com) for a competitive tier id.

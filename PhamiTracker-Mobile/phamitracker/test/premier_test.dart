@@ -67,6 +67,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'PlaceHoldia#PLH');
     await tester.ensureVisible(find.byType(GradientButton));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(GradientButton));
     await tester.pumpAndSettle();
 

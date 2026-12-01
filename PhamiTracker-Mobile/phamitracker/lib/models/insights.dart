@@ -174,8 +174,12 @@ class Session {
   /// How far apart two games' times can be and still be one session. Same as the worker's
   /// sessionGapMs (stats.js), which the Live Activity and Last Session widget use: 45 minutes for
   /// Apex. VALORANT times are when a game *started*, so 75 minutes plus a game's length (~45).
-  static Duration gapFor(Game game) =>
-      game == Game.valorant ? const Duration(minutes: 75 + 45) : const Duration(minutes: 45);
+  static Duration gapFor(Game game) => switch (game) {
+        Game.valorant => const Duration(minutes: 75 + 45),
+        // LOL times are game ends; a game plus queue and champ select can be 50+ minutes.
+        Game.lol => const Duration(minutes: 90),
+        Game.apex => const Duration(minutes: 45),
+      };
 
   DateTime get start => matches.first.time;
   DateTime get end => matches.last.time;

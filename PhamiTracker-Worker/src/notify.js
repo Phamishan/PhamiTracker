@@ -4,7 +4,7 @@
 
 import { liveActivitiesEnabled, sendApns, sessionAttributes } from "./live.js";
 import { rankLabel } from "./poller.js";
-import { sessionIdleMs, unitFor } from "./stats.js";
+import { hasTag, sessionIdleMs, unitFor } from "./stats.js";
 
 const MINUTES = 60_000;
 // A session ends this long after the last game (same as Live Activities).
@@ -19,7 +19,7 @@ const HEX_TOKEN = /^[0-9a-f]{32,256}$/;
 /** Saves the phone and replaces the list of players it follows. `players` are worker ids. */
 export async function registerDevice(
   env,
-  { token, sandbox, players, goals = [] },
+  { token, sandbox, players, goals = [], accounts = [] },
   now = Date.now(),
 ) {
   token = String(token ?? "").toLowerCase();
@@ -44,10 +44,24 @@ export async function registerDevice(
         ).results.map((row) => row.id),
       )
     : new Set();
+  // The phone's own linked accounts (for "your Wrapped is ready"), only players that exist.
+  const own = accounts.filter((a) => a && ["apex", "valorant", "lol"].includes(a.game) && typeof a.playerId === "string").slice(0, 3);
+  const ownKnown = own.length
+    ? new Set(
+        (
+          await env.DB.prepare(`SELECT id FROM players WHERE id IN (${own.map(() => "?").join(",")})`)
+            .bind(...own.map((a) => a.playerId))
+            .all()
+        ).results.map((row) => row.id),
+      )
+    : new Set();
+  const ownJson = JSON.stringify(own.filter((a) => ownKnown.has(a.playerId)).map((a) => ({ game: a.game, playerId: a.playerId })));
   await env.DB.batch([
+    // Updated in place: replacing the row would also delete what hangs off it (wrapped_notices).
     env.DB.prepare(
-      "INSERT OR REPLACE INTO devices (token, sandbox, updated_at) VALUES (?, ?, ?)",
-    ).bind(token, sandbox ? 1 : 0, now),
+      `INSERT INTO devices (token, sandbox, updated_at, accounts) VALUES (?, ?, ?, ?)
+       ON CONFLICT (token) DO UPDATE SET sandbox = excluded.sandbox, updated_at = excluded.updated_at, accounts = excluded.accounts`,
+    ).bind(token, sandbox ? 1 : 0, now, ownJson),
     env.DB.prepare("DELETE FROM follows WHERE token = ?").bind(token),
     ...players.map((id) =>
       env.DB.prepare(
@@ -119,6 +133,9 @@ export async function notifyGoals(
         sound: "default",
         "thread-id": `goal-${player.id}`,
       },
+      // Tapping it opens that game's home tab.
+      open: "home",
+      game: player.game,
     };
     const res = await sendApns(env, goal, payload, now, "alert").catch(() => ({
       ok: false,
@@ -139,6 +156,7 @@ export async function unregisterDevice(env, token) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM follows WHERE token = ?").bind(token),
     env.DB.prepare("DELETE FROM goals WHERE token = ?").bind(token),
+    env.DB.prepare("DELETE FROM wrapped_notices WHERE token = ?").bind(token),
     env.DB.prepare("DELETE FROM devices WHERE token = ?").bind(token),
   ]);
 }
@@ -343,11 +361,22 @@ export async function notifyFollowers(
     game: player.game,
     unit: unitFor(player.game),
   };
+  // Tapping it opens their profile: the lookup the app runs for a search (PlayerQuery).
+  const saved = typeof player.state === "string" ? JSON.parse(player.state || "null") : player.state;
+  const profile = {
+    game: player.game,
+    name: state?.name ?? saved?.name ?? player.name,
+    ...(hasTag(player.game) ? { tag: state?.tag ?? saved?.tag ?? player.tag } : {}),
+    platform: player.platform,
+    ...(player.region ? { region: player.region } : {}),
+  };
   let sent = 0;
   for (const event of events) {
     const { title, body } = message(event, who, rng);
     const payload = {
       aps: { alert: { title, body }, sound: "default", "thread-id": player.id },
+      open: "player",
+      player: profile,
     };
     for (const follower of followers) {
       const res = await sendApns(env, follower, payload, now, "alert").catch(

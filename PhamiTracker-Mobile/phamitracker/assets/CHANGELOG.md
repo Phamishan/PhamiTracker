@@ -10,8 +10,9 @@
 📜 - Match history, sessions, split/act recaps & Wrapped
 🔍 - Search any player, favourites & head-to-head
 🏆 - VALORANT Premier teams
+🔫 - CS2 Premier (Leetify) & FACEIT lookups
 📱 - Widgets & automatic Live Activity
-🔔 - Notifications for goals & favourites
+🔔 - Notifications for goals, favourites & Wrapped (tap to open)
 🆓 - Free, no ads
 ```
 
@@ -135,3 +136,13 @@
   - LOL games with champion, role, K/D/A and LP, plus full scoreboards
   - LOL in widgets and the Live Activity
   - Added Split Wrapped
+- 1.1.6 - 01/12/2026
+  - Added CS2: look up any player's Premier rating, FACEIT, Wingman and aim (data provided by Leetify)
+  - Added FACEIT lookups: Elo, level and recent matches by nickname
+  - CS2 match scoreboards, tap any player to see their profile
+  - CS2 has its own tab: link your Steam profile or FACEIT nickname to see your rank on the home screen
+  - CS2 sessions and head-to-head
+  - Wrapped now opens in the last week of a split or act, with a notification when it's ready
+  - Tapping a notification opens what it's about (Wrapped, your goal or the player)
+  - The rank goal now counts down to the end of the act (VALORANT) and season (LOL)
+  - Bigger LOL rank icons

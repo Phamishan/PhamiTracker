@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../models/account.dart';
+import '../models/cs2.dart';
 import '../models/game.dart';
 import '../models/insights.dart';
 import '../models/summary.dart';
 import '../services/app_state.dart';
+import '../services/tracker_api.dart';
+import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/celebration.dart';
 import '../widgets/common.dart';
@@ -17,6 +20,7 @@ import '../widgets/performance_card.dart';
 import '../widgets/rank_hero.dart';
 import '../widgets/stat_tiles.dart';
 import 'games_page.dart';
+import 'cs2_page.dart';
 import 'goal_sheet.dart';
 import 'wrapped_page.dart';
 import 'link_account_page.dart';
@@ -62,6 +66,8 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  Future<void> _open(AppState state, NotificationTarget target) => _openTarget(context, state, target);
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -73,6 +79,13 @@ class _HomePageState extends State<HomePage> {
         if (mounted) showCelebration(context, celebration);
       });
     }
+    // A tapped notification: open what it's about.
+    if (state.opening case final target?) {
+      state.opening = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _open(state, target);
+      });
+    }
 
     return Scaffold(
       body: Stack(
@@ -80,7 +93,7 @@ class _HomePageState extends State<HomePage> {
           SafeArea(
             bottom: false,
             child: RefreshIndicator(
-              color: game.glow,
+              color: state.cs2Tab ? cs2Color : game.glow,
               onRefresh: state.refreshAll,
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
@@ -89,12 +102,21 @@ class _HomePageState extends State<HomePage> {
                     padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
                     sliver: SliverList.list(
                       children: [
-                        _Header(name: (state.account ?? state.accounts.values.firstOrNull)?.name, game: game),
+                        _Header(
+                          name: state.cs2Tab
+                              ? state.cs2Link?.name ?? state.accounts.values.firstOrNull?.name
+                              : (state.account ?? state.accounts.values.firstOrNull)?.name ?? state.cs2Link?.name,
+                          game: game,
+                          cs2: state.cs2Tab,
+                        ),
                         const SizedBox(height: 18),
                         GameSwitcher(
                           selected: game,
                           linked: state.accounts.keys.toSet(),
                           onChanged: state.selectGame,
+                          onCs2: state.selectCs2,
+                          cs2Selected: state.cs2Tab,
+                          cs2Linked: state.cs2Link != null,
                         ),
                         const SizedBox(height: 18),
                         AnimatedSwitcher(
@@ -108,11 +130,15 @@ class _HomePageState extends State<HomePage> {
                             ),
                           ),
                           child: KeyedSubtree(
-                            key: ValueKey(game),
-                            child: state.account == null ? _LinkPrompt(game: game) : _Dashboard(state: state),
+                            key: ValueKey(state.cs2Tab ? 'cs2' : game),
+                            child: state.cs2Tab
+                                ? (state.cs2Link == null ? const Cs2LinkPrompt() : Cs2Dashboard(state: state))
+                                : state.account == null
+                                ? _LinkPrompt(game: game)
+                                : _Dashboard(state: state),
                           ),
                         ),
-                        if (game == Game.apex && state.apexMaps != null) ...[
+                        if (game == Game.apex && !state.cs2Tab && state.apexMaps != null) ...[
                           const SectionTitle('Map Rotation'),
                           RotationCard(rotation: state.apexMaps!),
                         ],
@@ -126,6 +152,31 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
     );
+  }
+}
+
+/// Opens what a tapped notification is about: a game's tab (already switched to), its Wrapped,
+/// or a favourite's profile.
+Future<void> _openTarget(BuildContext context, AppState state, NotificationTarget target) async {
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  switch (target.kind) {
+    case 'wrapped':
+      final game = target.game!;
+      final account = state.accounts[game];
+      if (account == null) return;
+      if (state.summaries[game]?.split == null) await state.refresh(game);
+      final split = state.summaries[game]?.split;
+      if (split == null || split.games == 0) return;
+      await navigator.push(MaterialPageRoute(builder: (_) => WrappedPage(game: game, period: split, player: account.displayName)));
+    case 'player':
+      final query = target.player!;
+      try {
+        final summary = await query.run(state.api);
+        await navigator.push(MaterialPageRoute(builder: (_) => PlayerPage(query: query.withDisplayName(summary.name), initial: summary)));
+      } on TrackerApiException catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      }
   }
 }
 
@@ -188,7 +239,8 @@ class _Dashboard extends StatelessWidget {
         if (summary?.split case final split?) ...[
           SectionTitle('This ${split.noun}'),
           SplitRecapCard(game: game, period: split, player: account.displayName),
-          if (split.games >= wrappedMinGames) ...[
+          // Only in the split's / act's last week (that's also when "your Wrapped is ready" goes out).
+          if (wrappedOpen(split)) ...[
             const SizedBox(height: 10),
             _WrappedButton(game: game, period: split, player: account.displayName),
           ],
@@ -200,10 +252,6 @@ class _Dashboard extends StatelessWidget {
         if (summary?.previousSplit case final previous?) ...[
           SectionTitle('Last ${previous.noun}'),
           SplitRecapCard(game: game, period: previous, player: account.displayName, finished: true),
-          if (previous.games >= wrappedMinGames) ...[
-            const SizedBox(height: 10),
-            _WrappedButton(game: game, period: previous, player: account.displayName, finished: true),
-          ],
         ],
         // One range for both cards, so they always add up the same games.
         if (summary != null && (summary.characters.isNotEmpty || summary.maps.isNotEmpty)) ...[
@@ -249,17 +297,13 @@ void _openGames(BuildContext context, AppState state, TrackedAccount account, Ma
   ));
 }
 
-/// Wrapped needs a few games to say anything.
-const wrappedMinGames = 5;
-
-/// "▶ Split Wrapped" (the last split) / "Wrapped so far" (this one).
+/// "▶ Split Wrapped" / "Act Wrapped", in the last week of the split / act.
 class _WrappedButton extends StatelessWidget {
-  const _WrappedButton({required this.game, required this.period, required this.player, this.finished = false});
+  const _WrappedButton({required this.game, required this.period, required this.player});
 
   final Game game;
   final PeriodStats period;
   final String player;
-  final bool finished;
 
   @override
   Widget build(BuildContext context) {
@@ -271,20 +315,23 @@ class _WrappedButton extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => WrappedPage(game: game, period: period, player: player, finished: finished),
+        builder: (_) => WrappedPage(game: game, period: period, player: player),
       )),
       icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-      label: Text((finished ? '${period.noun} Wrapped' : 'Wrapped so far').toUpperCase(), style: AppText.label(color: game.glow)),
+      label: Text('${period.noun} Wrapped'.toUpperCase(), style: AppText.label(color: game.glow)),
     );
   }
 }
 
 /// The player name with round search and settings buttons, like PhamiJam's home header.
 class _Header extends StatelessWidget {
-  const _Header({required this.name, required this.game});
+  const _Header({required this.name, required this.game, this.cs2 = false});
 
   final String? name;
   final Game game;
+
+  /// On the CS2 tab: search opens on CS2 too.
+  final bool cs2;
 
   @override
   Widget build(BuildContext context) {
@@ -302,7 +349,7 @@ class _Header extends StatelessWidget {
         _RoundButton(
           icon: Icons.search_rounded,
           tooltip: 'Search player',
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SearchPage(initialGame: game))),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SearchPage(initialGame: game, initialCs2: cs2))),
         ),
         const SizedBox(width: 8),
         _RoundButton(

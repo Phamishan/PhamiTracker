@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../models/cs2.dart';
 import '../models/game.dart';
 import '../services/changelog_service.dart';
 import '../theme/app_theme.dart';
@@ -8,6 +9,7 @@ import '../widgets/changelog_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/game_logo.dart';
 import 'link_account_page.dart';
+import 'cs2_page.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -24,6 +26,8 @@ class SettingsPage extends StatelessWidget {
             _AccountTile(game: game),
             const SizedBox(height: 10),
           ],
+          const _Cs2AccountTile(),
+          const SizedBox(height: 10),
           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
             const SectionTitle('Live Activity'),
             const _LiveActivityTile(),
@@ -112,6 +116,66 @@ class _SettingsTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Your CS2 profile (_AccountTile's layout). Only the link is saved; nothing is tracked.
+class _Cs2AccountTile extends StatelessWidget {
+  const _Cs2AccountTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final link = state.cs2Link;
+    return TrackerCard(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(color: cs2Color.withValues(alpha: 0.16), shape: BoxShape.circle),
+            child: const Center(child: Icon(Icons.gps_fixed_rounded, size: 22, color: cs2Color)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('CS2', style: TextStyle(fontWeight: FontWeight.w900)),
+                Text(link == null ? 'Not linked' : '${link.name} · ${link.source.label}', style: const TextStyle(color: AppColors.textDim, fontSize: 13)),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LinkCs2Page())),
+            child: Text(link == null ? 'Link' : 'Change', style: const TextStyle(color: cs2Color, fontWeight: FontWeight.w800)),
+          ),
+          if (link != null)
+            IconButton(
+              tooltip: 'Unlink',
+              icon: const Icon(Icons.link_off_rounded, color: AppColors.textDim),
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('Unlink CS2?'),
+                    content: const Text('Your CS2 profile is removed from the home screen. Nothing else was stored.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Unlink', style: TextStyle(color: AppColors.loss)),
+                      ),
+                    ],
+                  ),
+                );
+                if (ok == true) await state.unlinkCs2();
+              },
+            ),
+        ],
       ),
     );
   }

@@ -1,0 +1,156 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+import { mapName, normalizeFaceitProfile, normalizeLeetifyProfile, resolveSteam } from "../src/cs2.js";
+
+const ID = "76561198012345678";
+
+function emptyDb(cached = []) {
+  return {
+    prepare: (sql) => {
+      let args = [];
+      const stmt = {
+        bind: (...a) => ((args = a), stmt),
+        first: async () => null,
+        all: async () => ({ results: [] }),
+        run: async () => (sql.startsWith("INSERT OR REPLACE INTO cache") && cached.push(args), {}),
+      };
+      return stmt;
+    },
+  };
+}
+
+const call = (path, env) =>
+  worker.fetch(new Request(`https://t.test${path}`), env, { waitUntil: () => {} }).then(async (r) => ({ status: r.status, body: await r.json() }));
+
+const leetifyProfile = {
+  privacy_mode: "public",
+  winrate: 0.54,
+  total_matches: 812,
+  name: "Phami",
+  steam64_id: ID,
+  id: "b1c2d3e4-0000-1111-2222-333344445555",
+  ranks: { leetify: 2.31, premier: 15230, faceit: 7, faceit_elo: 1534, wingman: 12, renown: 3, competitive: [{ map_name: "de_mirage", rank: 15 }] },
+  rating: { aim: 78.4, positioning: 61.2, utility: 55, clutch: 0.12, opening: 0.03, ct_leetify: 0.01, t_leetify: 0.02 },
+  recent_matches: [
+    { id: "m-2", finished_at: "2026-11-30T20:10:00Z", data_source: "matchmaking", outcome: "win", rank: 15230, rank_type: "premier", map_name: "de_ancient", score: [13, 9] },
+    { id: "m-1", finished_at: "2026-11-30T19:20:00Z", data_source: "faceit", outcome: "loss", rank: 1534, rank_type: "faceit", map_name: "de_nuke", score: [10, 13] },
+  ],
+};
+
+test("Steam input: ID, profile links, custom URLs and Leetify links", async (t) => {
+  assert.deepEqual(await resolveSteam(ID), { steam64: ID });
+  assert.deepEqual(await resolveSteam(`https://steamcommunity.com/profiles/${ID}/`), { steam64: ID });
+  assert.deepEqual(await resolveSteam(`https://leetify.com/app/profile/${ID}`), { steam64: ID });
+  assert.deepEqual(await resolveSteam("https://leetify.com/app/profile/b1c2d3e4-0000-1111-2222-333344445555"), { leetifyId: "b1c2d3e4-0000-1111-2222-333344445555" });
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(String(url), "https://steamcommunity.com/id/ph4m1/?xml=1");
+    return new Response(`<profile><steamID64>${ID}</steamID64></profile>`);
+  });
+  assert.deepEqual(await resolveSteam("https://steamcommunity.com/id/ph4m1"), { steam64: ID });
+  await assert.rejects(resolveSteam(""), /Steam profile link/);
+});
+
+test("map names", () => {
+  assert.equal(mapName("de_mirage"), "Mirage");
+  assert.equal(mapName("cs_office"), "Office");
+  assert.equal(mapName(null), null);
+});
+
+test("Leetify profile: ranks and ratings as given, matches with their rank after", () => {
+  const p = normalizeLeetifyProfile(leetifyProfile);
+  assert.deepEqual([p.premier, p.faceitLevel, p.faceitElo, p.wingman], [15230, 7, 1534, 12]);
+  assert.equal(p.ratings.aim, 78.4); // unchanged, per Leetify's guidelines
+  assert.deepEqual(p.competitive, [{ map: "Mirage", rank: 15 }]);
+  assert.equal(p.url, `https://leetify.com/app/profile/${ID}`);
+  assert.deepEqual(p.matches.map((m) => [m.kind, m.map, m.outcome, m.rank]), [["premier", "Ancient", "win", 15230], ["faceit", "Nuke", "loss", 1534]]);
+});
+
+test("Leetify route: resolves the input, cached briefly, friendly errors", async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    asked.push(String(url));
+    assert.equal(init.headers._leetify_key, "lk");
+    return String(url).includes("nobody") || String(url).includes("76561190000000000")
+      ? Response.json({ message: "not found" }, { status: 404 })
+      : Response.json(leetifyProfile);
+  });
+  const cached = [];
+  const ok = await call(`/v1/cs2/leetify?q=${encodeURIComponent(`https://steamcommunity.com/profiles/${ID}`)}`, { DB: emptyDb(cached), LEETIFY_API_KEY: "lk" });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.premier, 15230);
+  assert.equal(asked[0], `https://api-public.cs-prod.leetify.com/v3/profile?steam64_id=${ID}`);
+  assert.equal(cached[0][0], `cs2:leetify:${ID}`);
+  assert.ok(cached[0][2] - Date.now() <= 8 * 3_600_000); // never longer than Leetify allows
+
+  const missing = await call("/v1/cs2/leetify?q=76561190000000000", { DB: emptyDb(), LEETIFY_API_KEY: "lk" });
+  assert.deepEqual([missing.status, missing.body.error], [404, "Leetify has no data for that player."]);
+  const bad = await call("/v1/cs2/leetify?q=", { DB: emptyDb() });
+  assert.equal(bad.status, 400);
+});
+
+test("FACEIT profile: Elo, level, and recent matches with map, result and K/D/A", () => {
+  const player = {
+    player_id: "pid-1",
+    nickname: "PH4M1",
+    avatar: "https://a/av.png",
+    country: "dk",
+    steam_id_64: ID,
+    faceit_url: "https://www.faceit.com/{lang}/players/PH4M1",
+    games: { cs2: { faceit_elo: 1534, skill_level: 7, region: "EU", game_player_id: ID } },
+  };
+  const history = {
+    items: [{
+      match_id: "1-abc",
+      finished_at: 1796000000,
+      results: { winner: "faction1", score: { faction1: 1, faction2: 0 } },
+      teams: { faction1: { players: [{ player_id: "pid-1" }] }, faction2: { players: [{ player_id: "x" }] } },
+    }],
+  };
+  // "Score" is in team order; "Final Score" is the player's side.
+  const stats = { items: [{ stats: { "Match Id": "1-abc", Map: "de_inferno", Result: "1", Score: "7 / 13", "Final Score": "13", Kills: "24", Deaths: "15", Assists: "4", ADR: "96.4" } }] };
+  const p = normalizeFaceitProfile(player, history, stats);
+  assert.deepEqual([p.name, p.faceitElo, p.faceitLevel, p.region], ["PH4M1", 1534, 7, "EU"]);
+  assert.equal(p.url, "https://www.faceit.com/en/players/PH4M1");
+  assert.deepEqual(p.matches[0], {
+    id: "1-abc", finishedAt: 1796000000000, kind: "faceit", map: "Inferno", outcome: "win", score: [13, 7], kills: 24, deaths: 15, assists: 4, adr: 96.4,
+  });
+});
+
+test("FACEIT route needs the key, and says so", async () => {
+  const res = await call("/v1/cs2/faceit?q=PH4M1", { DB: emptyDb() });
+  assert.equal(res.status, 502);
+});
+
+test("Leetify: pro matches and unranked maps have no rank", () => {
+  const p = normalizeLeetifyProfile({
+    ...leetifyProfile,
+    ranks: { ...leetifyProfile.ranks, competitive: [{ map_name: "cs_italy", rank: 0 }, { map_name: "de_cache", rank: 16 }] },
+    recent_matches: [{ id: "h", finished_at: "2026-11-25T13:10:14Z", data_source: "hltv", outcome: "loss", rank: 0, rank_type: null, map_name: "de_nuke", score: [10, 13] }],
+  });
+  assert.deepEqual(p.competitive, [{ map: "Cache", rank: 16 }]);
+  assert.deepEqual([p.matches[0].kind, p.matches[0].rank], ["hltv", null]);
+});
+
+test("FACEIT: the player's score first, whatever the team order", async () => {
+  const { parseScore } = await import("../src/cs2.js");
+  assert.deepEqual(parseScore("13 / 16", null, null, 16), [16, 13]);
+  assert.deepEqual(parseScore("13 / 5", null, null, 13), [13, 5]);
+  assert.deepEqual(parseScore("13 / 5", null, null, null), [13, 5]);
+});
+
+test("FACEIT: a nickname in the wrong case is found through search", async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const u = new URL(url);
+    asked.push(u.pathname);
+    if (u.pathname === "/data/v4/players" && u.searchParams.get("nickname") === "DONK666") return Response.json({ message: "not found" }, { status: 404 });
+    if (u.pathname === "/data/v4/search/players") return Response.json({ items: [{ nickname: "donk666", player_id: "pid-d" }, { nickname: "donk666x", player_id: "x" }] });
+    if (u.pathname === "/data/v4/players/pid-d") return Response.json({ player_id: "pid-d", nickname: "donk666", games: { cs2: { faceit_elo: 5299, skill_level: 10 } } });
+    return Response.json({ items: [] });
+  });
+  const res = await call("/v1/cs2/faceit?q=DONK666", { DB: emptyDb(), FACEIT_API_KEY: "fk" });
+  assert.equal(res.status, 200);
+  assert.deepEqual([res.body.name, res.body.faceitElo], ["donk666", 5299]);
+  assert.ok(asked.includes("/data/v4/search/players"));
+});

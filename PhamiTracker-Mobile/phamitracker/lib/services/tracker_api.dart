@@ -7,6 +7,7 @@ import '../models/account.dart';
 import '../models/game.dart';
 import '../models/match_detail.dart';
 import '../models/player_query.dart';
+import '../models/cs2.dart';
 import '../models/premier.dart';
 import '../models/summary.dart';
 
@@ -123,6 +124,14 @@ class TrackerApi {
     return [for (final m in (json['matches'] as List? ?? const [])) MatchEntry.fromJson(m as Map<String, dynamic>)];
   }
 
+  /// A CS2 player from Leetify (Steam link / ID) or FACEIT (nickname), looked up live.
+  Future<Cs2Profile> cs2Profile(Cs2Source source, String query) async =>
+      Cs2Profile.fromJson(await _send('GET', '/v1/cs2/${source.id}', query: {'q': query}));
+
+  /// A CS2 match's scoreboard.
+  Future<Cs2Scoreboard> cs2Match(Cs2Source source, String matchId) async =>
+      Cs2Scoreboard.fromJson(await _send('GET', '/v1/cs2/${source.id}/matches/$matchId'));
+
   /// A VALORANT Premier team ("PlaceHoldia", "PLH").
   Future<PremierTeam> premierTeam({required String name, required String tag}) async =>
       PremierTeam.fromJson(await _send('GET', '/v1/premier', query: {'name': name, 'tag': tag}));
@@ -173,12 +182,15 @@ class TrackerApi {
     required bool sandbox,
     required List<PlayerQuery> follows,
     List<Map<String, Object>> goals = const [],
+    List<Map<String, Object>> accounts = const [],
   }) =>
       _send('POST', '/v1/notifications', body: {
         'token': token,
         'sandbox': sandbox,
         'follows': [for (final q in follows) q.toJson()],
         'goals': goals,
+        // Your own linked accounts: for "your Wrapped is ready" in a split's last week.
+        'accounts': accounts,
       });
 
   Future<void> unregisterNotifications(String token) => _send('DELETE', '/v1/notifications/$token');

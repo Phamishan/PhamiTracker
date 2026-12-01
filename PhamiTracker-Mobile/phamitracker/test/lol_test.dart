@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:phamitracker/models/game.dart';
+import 'package:phamitracker/models/insights.dart';
 import 'package:phamitracker/models/ranks.dart';
 import 'package:phamitracker/models/summary.dart';
 import 'package:phamitracker/pages/home_page.dart';
@@ -46,7 +47,7 @@ void main() {
     expect(nextRank(Game.lol, 2375)!.label, 'Diamond IV');
     expect(scoreText(Game.lol, 2920), 'Master · 120 LP');
     expect(nextRank(Game.lol, 2920), isNull);
-    expect(goalIconUrl(Game.lol, 2400), endsWith('emblem-diamond.png'));
+    expect(goalIconUrl(Game.lol, 2400), endsWith('shared-components/global/default/diamond.png'));
   });
 
   testWidgets('searching LOL: Riot ID, queue and server (EUW first)', (tester) async {
@@ -77,6 +78,7 @@ void main() {
     await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'Pray#1551');
     await tester.ensureVisible(find.byType(GradientButton));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(GradientButton));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -125,5 +127,13 @@ void main() {
     expect(find.text('186'), findsOneWidget);
     expect(find.text('MID  ·  24.3K DMG'), findsOneWidget);
     expect(find.text('Your Team'), findsOneWidget);
+  });
+
+  test('LOL sessions allow for game length (times are game ends)', () {
+    final t = DateTime(2026, 12, 1, 20);
+    MatchEntry g(int min, int delta) => MatchEntry(time: t.add(Duration(minutes: min)), delta: delta, scoreAfter: 1400, isAdjustment: false);
+    final matches = [g(110, 20), g(55, -18), g(0, 22)];
+    expect(Session.latest(matches, game: Game.lol)!.matches.length, 3);
+    expect(Session.latest(matches, game: Game.apex)!.matches.length, 1); // Apex's 45 minutes would split it
   });
 }

@@ -2,7 +2,7 @@ name: phamitracker
 description: "Live rank tracker for Apex Legends and VALORANT."
 publish_to: "none" # Remove this line if you wish to publish to pub.dev
 
-version: 1.1.5+1
+version: 1.1.6+1
 
 environment:
   sdk: ^3.13.7
@@ -19,6 +19,7 @@ dependencies:
   intl: ^0.20.3
   flutter_svg: ^2.3.2
   share_plus: ^13.3.1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
@@ -31,6 +32,7 @@ dev_dependencies:
 flutter:
   assets:
     - assets/CHANGELOG.md
+    - assets/leetify/
     - .env
   fonts:
     - family: SpaceGrotesk

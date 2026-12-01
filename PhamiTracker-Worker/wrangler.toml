@@ -21,6 +21,11 @@ APEX_SPLIT = "1"
 APEX_SPLIT_START = "2026-11-03T18:00:00Z"
 # In-game on 9 Nov 19:04 (Danish time): 35d 23h left -> 15 Dec, at the usual 10:00 Pacific reset.
 APEX_SPLIT_END = "2026-12-15T18:00:00Z"
+# Split 2 takes over from there by itself (Split 1 becomes "Last Split"). End: Season 31's end on
+# apexseasons.online (9 Feb 2027, 10:00 Pacific). Add APEX_NEXT_SEASON if the next split is a new season.
+APEX_NEXT_SPLIT = "2"
+APEX_NEXT_SPLIT_START = "2026-12-15T18:00:00Z"
+APEX_NEXT_SPLIT_END = "2027-02-09T18:00:00Z"
 # Per-cron-run caps that keep us under the API keys' rate limits
 # (apexlegendsapi.com: 2 req/s, HenrikDev basic key: 30 req/min). Apex polls start 600 ms apart,
 # so 90 take ~54 s and leave room for the app's own refreshes and searches.

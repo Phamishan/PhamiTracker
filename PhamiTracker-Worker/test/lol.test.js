@@ -67,7 +67,7 @@ test("Solo/Duo and Flex are separate ladders", () => {
   const flex = normalizeLolPlayer({ puuid: "me", account: { gameName: "PH4M1", tagLine: "SH4N" }, entries, live, queue: "flex" });
   assert.deepEqual([solo.score, solo.rank.name, solo.status.inGame], [1450, "Gold II", false]);
   assert.deepEqual([flex.score, flex.rank.name, flex.status.inGame], [1110, "Silver I", true]);
-  assert.match(solo.rank.image, /emblem-gold\.png$/);
+  assert.match(solo.rank.image, /shared-components\/global\/default\/gold\.png$/);
   const unranked = normalizeLolPlayer({ puuid: "me", entries: [], queue: "solo" });
   assert.deepEqual([unranked.score, unranked.rank.name], [null, "Unranked"]);
 });
@@ -182,4 +182,15 @@ test("LOL season from wrangler.toml, then a new one with the old one as the last
   const after = await currentPeriod(env, "lol", Date.parse("2027-01-10T12:00:00Z"));
   assert.deepEqual([after.name, after.start, after.end], ["New season", Date.parse("2027-01-06T22:59:59Z"), null]);
   assert.equal(after.previous.name, "Season 2026");
+});
+
+test("LOL sessions: back-to-back games 55 minutes apart are one session; recaps wait 75 minutes", async () => {
+  const { latestSession, sessionGapMs, sessionIdleMs } = await import("../src/stats.js");
+  assert.equal(sessionGapMs("lol"), 90 * MIN);
+  assert.equal(sessionIdleMs("lol"), 75 * MIN);
+  assert.equal(sessionGapMs("apex"), 45 * MIN); // unchanged
+  const t = Date.UTC(2026, 11, 1, 18);
+  const g = (min, delta) => ({ ts: t + min * MIN, delta, score_after: 1400 + delta, kind: "match", detail: "{}" });
+  const s = latestSession([g(110, 20), g(55, -18), g(0, 22)], "lol", t + 120 * MIN);
+  assert.equal(s.games, 3);
 });

@@ -22,6 +22,10 @@
 //   GET    /v1/search                  look anyone up without tracking them
 //   GET    /v1/premier                 a VALORANT Premier team and its league matches  ?name=&tag=
 //   GET    /v1/lol/matches/:id         full scoreboard for one LOL (League of Legends) match  ?server=
+//   GET    /v1/cs2/leetify             a CS2 player from Leetify (Premier, FACEIT, ratings)  ?q=<Steam link/ID>
+//   GET    /v1/cs2/leetify/matches/:id one Leetify match's scoreboard
+//   GET    /v1/cs2/faceit              a CS2 player from FACEIT (Elo, level, matches)  ?q=<nickname>
+//   GET    /v1/cs2/faceit/matches/:id  one FACEIT match's scoreboard
 //                                      ?game=&name=&tag=&platform=&region=&tzOffset=
 //
 // Every request needs `X-App-Key: <APP_KEY>`.
@@ -48,7 +52,9 @@ import { registerDevice, unregisterDevice } from "./notify.js";
 import { currentPeriod } from "./periods.js";
 import { claimPoll, getApexMaps, getApexPredator, pollDue, pollPlayer, rankLabel } from "./poller.js";
 import { fetchPremierTeam } from "./premier.js";
+import { notifyWrapped } from "./wrapped.js";
 import { LOL_QUEUES, LOL_SERVERS, fetchLolMatchRaw, fetchLolPlayer, normalizeLolMatch } from "./lol.js";
+import { fetchFaceitMatch, fetchFaceitProfile, fetchLeetifyMatch, fetchLeetifyProfile, resolveSteam } from "./cs2.js";
 import { getApexSeason } from "./seasons.js";
 import { characterStats, hasTag, latestSession, mapStats, periodStats, summarize } from "./stats.js";
 
@@ -82,8 +88,10 @@ export default {
     // Every 15 minutes: housekeeping nobody sees. Expired searches are never served (reads check
     // the expiry) and activities older than 12 hours are never pushed to.
     if (isTidyMinute(controller.scheduledTime)) {
+      // "Your Wrapped is ready", in the last week of a split/act.
+      ctx.waitUntil(notifyWrapped(env, controller.scheduledTime).catch((err) => console.error("wrapped notifications failed", err)));
       ctx.waitUntil(
-        env.DB.prepare("DELETE FROM cache WHERE (key LIKE 'search:%' OR key LIKE 'match:%' OR key LIKE 'premier:%') AND expires_at < ?")
+        env.DB.prepare("DELETE FROM cache WHERE (key LIKE 'search:%' OR key LIKE 'match:%' OR key LIKE 'premier:%' OR key LIKE 'cs2:%') AND expires_at < ?")
           .bind(controller.scheduledTime)
           .run(),
       );
@@ -116,6 +124,7 @@ async function route(request, env, ctx) {
   if (parts[1] === "lol" && parts[2] === "matches" && parts[3] && parts.length === 4 && request.method === "GET") {
     return lolMatch(env, parts[3], url);
   }
+  if (parts[1] === "cs2" && request.method === "GET") return cs2(env, parts, url);
   if (parts[1] === "notifications") {
     if (parts.length === 2 && request.method === "POST") return registerNotifications(request, env);
     if (parts.length === 3 && request.method === "DELETE") {
@@ -473,6 +482,7 @@ async function registerNotifications(request, env) {
     sandbox: body.sandbox,
     players: [...new Set(ids)],
     goals: (Array.isArray(body.goals) ? body.goals : []).slice(0, 4),
+    accounts: Array.isArray(body.accounts) ? body.accounts : [],
   });
   return result.error ? fail(400, result.error) : json({ ...result, missing });
 }
@@ -512,6 +522,55 @@ async function lolMatch(env, matchId, url) {
     .bind(key, JSON.stringify(match), now + MATCH_CACHE_MS)
     .run();
   return json(match);
+}
+
+// CS2 is looked up live, never stored: Leetify's guidelines allow caching for at most 8 hours.
+const CS2_PROFILE_MS = 10 * 60_000;
+const CS2_LEETIFY_MATCH_MS = 6 * 60 * 60_000;
+const CS2_FACEIT_MATCH_MS = 7 * DAY;
+
+/** Serves `load()` from the cache table while it's fresh, else loads and caches it. */
+async function cachedJson(env, key, ttl, load) {
+  const now = Date.now();
+  const hit = await env.DB.prepare("SELECT value, expires_at FROM cache WHERE key = ?").bind(key).first();
+  if (hit && hit.expires_at > now) return JSON.parse(hit.value);
+  const value = await load();
+  await env.DB.prepare("INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES (?, ?, ?)")
+    .bind(key, JSON.stringify(value), now + ttl)
+    .run();
+  return value;
+}
+
+/** CS2 profiles and scoreboards from Leetify and FACEIT. */
+async function cs2(env, parts, url) {
+  const [, , source, sub, id] = parts;
+  try {
+    if (source === "leetify" && !sub) {
+      const who = await resolveSteam(url.searchParams.get("q"));
+      const key = `cs2:leetify:${who.steam64 ?? who.leetifyId}`;
+      return json(await cachedJson(env, key, CS2_PROFILE_MS, () => fetchLeetifyProfile(env, who)));
+    }
+    if (source === "leetify" && sub === "matches" && id) {
+      return json(await cachedJson(env, `cs2:leetify:match:${id}`, CS2_LEETIFY_MATCH_MS, () => fetchLeetifyMatch(env, id)));
+    }
+    if (source === "faceit" && !sub) {
+      const q = String(url.searchParams.get("q") ?? "").trim();
+      return json(await cachedJson(env, `cs2:faceit:${q.toLowerCase()}`, CS2_PROFILE_MS, () => fetchFaceitProfile(env, q)));
+    }
+    if (source === "faceit" && sub === "matches" && id) {
+      return json(await cachedJson(env, `cs2:faceit:match:${id}`, CS2_FACEIT_MATCH_MS, () => fetchFaceitMatch(env, id)));
+    }
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    const name = source === "faceit" ? "FACEIT" : "Leetify";
+    if (err.status === 400) return fail(400, err.message);
+    if (err.status === 404) {
+      return fail(404, sub ? "Couldn't find that match." : err.message.startsWith("Couldn't") ? err.message : `${name} has no data for that player.`);
+    }
+    console.error("cs2 lookup failed", source, err.status, err.message);
+    return fail(err.status === 429 ? 429 : 502, err.status === 429 ? "Too many lookups right now. Try again in a minute." : `Couldn't reach ${name} right now. Try again in a minute.`);
+  }
+  return fail(404, "Not found");
 }
 
 // Premier standings move a few times a week; a team page is cached for a few minutes.
