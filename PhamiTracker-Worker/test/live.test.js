@@ -359,3 +359,23 @@ test("leaderboard: you and your favourites by points this week, kept tracked", a
   // Favourites stay tracked, like a search.
   assert.ok(DB.raw.prepare("SELECT last_searched_at FROM players WHERE id = 'f1'").get().last_searched_at >= now);
 });
+
+test("leaderboard: a row is looked up by the account name, not the display name", async () => {
+  const { default: worker } = await import("../src/index.js");
+  const DB = d1();
+  DB.raw.prepare(`INSERT INTO players (id, game, name, tag, platform, region, score, state, last_opened_at, created_at)
+                  VALUES ('f1', 'apex', 'm4jg44rd', '', 'PC', '', 8852, ?, 0, 0)`)
+    .run(JSON.stringify({ name: "meeji", rank: { name: "Platinum", div: 1 } }));
+  const res = await worker
+    .fetch(
+      new Request("https://t.test/v1/leaderboard", {
+        method: "POST",
+        body: JSON.stringify({ game: "apex", range: "week", players: [{ game: "apex", name: "m4jg44rd", platform: "PC" }] }),
+      }),
+      { DB },
+      { waitUntil: () => {} },
+    )
+    .then((r) => r.json());
+  assert.equal(res.rows[0].name, "meeji");
+  assert.deepEqual(res.rows[0].lookup, { name: "m4jg44rd", tag: null });
+});

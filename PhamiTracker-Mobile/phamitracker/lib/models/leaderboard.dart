@@ -25,6 +25,8 @@ class LeaderboardRow {
     this.rank,
     this.image,
     this.score,
+    this.lookupName,
+    this.lookupTag,
   });
 
   final Game game;
@@ -37,6 +39,11 @@ class LeaderboardRow {
   final String? image;
   final int? score;
 
+  /// The account name/tag to look them up by (can differ from the shown [name], e.g. an Apex
+  /// display name), from older workers null.
+  final String? lookupName;
+  final String? lookupTag;
+
   /// Points won or lost in the range.
   final int delta;
   final int games;
@@ -45,8 +52,14 @@ class LeaderboardRow {
 
   String get label => tag == null || tag!.isEmpty ? name : '$name#$tag';
 
-  /// Their profile, looked up like a search.
-  PlayerQuery get query => PlayerQuery(game: game, name: name, tag: tag, platform: platform, region: region);
+  /// Their profile, looked up like a search: by account name, shown with their display name.
+  PlayerQuery get query => PlayerQuery(
+        game: game,
+        name: lookupName ?? name,
+        tag: lookupName == null ? tag : lookupTag,
+        platform: platform,
+        region: region,
+      ).withDisplayName(label);
 
   factory LeaderboardRow.fromJson(Game game, Map<String, dynamic> json) => LeaderboardRow(
         game: game,
@@ -62,5 +75,7 @@ class LeaderboardRow {
         games: (json['games'] as num?)?.toInt() ?? 0,
         wins: (json['wins'] as num?)?.toInt() ?? 0,
         losses: (json['losses'] as num?)?.toInt() ?? 0,
+        lookupName: (json['lookup'] as Map?)?['name'] as String?,
+        lookupTag: (json['lookup'] as Map?)?['tag'] as String?,
       );
 }

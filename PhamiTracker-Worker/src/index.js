@@ -676,6 +676,9 @@ async function leaderboard(request, env) {
         me: p.id === me,
         name: state?.name ?? p.name,
         tag: hasTag(game) ? state?.tag ?? p.tag : null,
+        // What to look them up by. The shown name can differ (an Apex display name vs the account
+        // name), and searching the display name can find someone else.
+        lookup: { name: p.name, tag: hasTag(game) ? p.tag : null },
         platform: p.platform,
         region: p.region || null,
         rank: rankLabel(game, state),

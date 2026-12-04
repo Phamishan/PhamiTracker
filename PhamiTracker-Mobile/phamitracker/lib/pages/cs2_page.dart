@@ -13,6 +13,7 @@ import '../widgets/common.dart';
 import '../widgets/insight_cards.dart';
 import '../widgets/match_list.dart' show MatchList, matchDate;
 import 'compare_page.dart' show CompareRow;
+import '../widgets/game_logo.dart';
 
 final _number = NumberFormat.decimalPattern();
 
@@ -121,7 +122,7 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
                     if (i > 0) const Divider(height: 1, indent: 18, endIndent: 18, color: AppColors.border),
                     ListTile(
                       onTap: _busy ? null : () => _search(r['source'] == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify, r['q']!),
-                      leading: const Icon(Icons.gps_fixed_rounded, size: 20, color: cs2Color),
+                      leading: const Cs2Logo(size: 20, color: cs2Color),
                       title: Text(r['name'] ?? r['q']!, style: const TextStyle(fontWeight: FontWeight.w600)),
                       subtitle: Text((r['source'] == 'faceit' ? 'FACEIT' : 'Premier').toUpperCase(), style: AppText.label(size: 9, color: AppColors.textFaint)),
                       trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textFaint),
@@ -374,7 +375,7 @@ class _Header extends StatelessWidget {
             Text(_number.format(p.premier), style: AppText.display(40, color: premierColor(p.premier!))),
             const SizedBox(height: 14),
           ],
-          FactGrid(columns: 2, [
+          _centredFacts([
             if (p.source == Cs2Source.faceit)
               Fact(
                 'FACEIT',
@@ -390,6 +391,11 @@ class _Header extends StatelessWidget {
     );
   }
 }
+
+/// Two columns, but a single card (e.g. just the FACEIT level) sits in the middle.
+Widget _centredFacts(List<Widget> facts) => facts.length == 1
+    ? Row(children: [const Spacer(), Expanded(flex: 2, child: facts.single), const Spacer()])
+    : FactGrid(columns: 2, facts);
 
 class _MatchRow extends StatelessWidget {
   const _MatchRow({required this.match, this.onTap});
@@ -595,7 +601,7 @@ class Cs2LinkPrompt extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.gps_fixed_rounded, size: 40, color: cs2Color),
+          const Cs2Logo(size: 40, color: cs2Color),
           const SizedBox(height: 14),
           Text('SEE YOUR CS2 RANK', style: AppText.display(22)),
           const SizedBox(height: 8),
@@ -677,7 +683,7 @@ class _LinkCs2PageState extends State<LinkCs2Page> {
                 width: 84,
                 height: 84,
                 decoration: BoxDecoration(color: cs2Color.withValues(alpha: 0.16), shape: BoxShape.circle),
-                child: const Icon(Icons.gps_fixed_rounded, size: 40, color: cs2Color),
+                child: const Cs2Logo(size: 40, color: cs2Color),
               ),
             ),
           ),
@@ -834,7 +840,7 @@ class Cs2PlayerCard extends StatelessWidget {
             decoration: const BoxDecoration(color: AppColors.surfaceLow, shape: BoxShape.circle),
             child: p.avatar != null
                 ? CircleAvatar(radius: 42, backgroundImage: NetworkImage(p.avatar!), backgroundColor: AppColors.surface)
-                : SizedBox(width: 84, height: 84, child: Icon(Icons.gps_fixed_rounded, size: 48, color: color)),
+                : SizedBox(width: 84, height: 84, child: Cs2Logo(size: 48, color: color)),
           ),
           const SizedBox(height: 14),
           Text(premier ? 'CS RATING · PREMIER' : 'FACEIT ELO', style: AppText.label()),
@@ -1055,7 +1061,7 @@ class Cs2ComparePage extends StatelessWidget {
     final theirs = rows.where((r) => r.winner == -1).length;
     Widget side(Cs2Profile p, String label) => Column(
           children: [
-            const Icon(Icons.gps_fixed_rounded, color: cs2Color, size: 32),
+            const Cs2Logo(size: 32, color: cs2Color),
             const SizedBox(height: 8),
             Text(label.toUpperCase(), style: AppText.label(size: 9, color: AppColors.textFaint)),
             const SizedBox(height: 2),
@@ -1247,7 +1253,7 @@ class Cs2SessionCard extends StatelessWidget {
               padding: const EdgeInsets.only(right: 36),
               child: Row(
                 children: [
-                  const Icon(Icons.gps_fixed_rounded, size: 14, color: cs2Color),
+                  const Cs2Logo(size: 14, color: cs2Color),
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text((title ?? (over ? 'Last session' : 'Current session')).toUpperCase(), overflow: TextOverflow.ellipsis, style: AppText.label()),

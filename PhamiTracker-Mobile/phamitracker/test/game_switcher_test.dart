@@ -49,4 +49,32 @@ void main() {
     await tester.tap(find.byTooltip('CS2'));
     expect(cs2, isTrue);
   });
+
+  testWidgets('the selected tab fits its name and the other logos sit centred in equal slots', (tester) async {
+    await tester.pumpWidget(_app(GameSwitcher(
+      selected: Game.apex,
+      onChanged: (_) {},
+      linked: const {Game.apex, Game.valorant},
+      onCs2: () {},
+      cs2Linked: true,
+    )));
+    await tester.pumpAndSettle();
+    final tabs = find.byType(Tooltip);
+    final rects = [for (var i = 0; i < 4; i++) tester.getRect(tabs.at(i))];
+    // APEX's slot is no wider than it needs (well under half the bar).
+    expect(rects[0].width, lessThan(390 / 2));
+    // The others are the same width.
+    expect(rects[1].width, closeTo(rects[2].width, 0.5));
+    expect(rects[2].width, closeTo(rects[3].width, 0.5));
+    // The APEX name is centred in its slot, not pushed to the left.
+    final label = tester.getRect(find.text('APEX'));
+    final logo = tester.getRect(find.descendant(of: tabs.at(0), matching: find.byType(Stack)).first);
+    final content = logo.expandToInclude(label);
+    expect(content.center.dx, closeTo(rects[0].center.dx, 1));
+    // Each logo is centred in its slot, even with a linked dot.
+    for (var i = 1; i < 4; i++) {
+      final icon = tester.getRect(find.descendant(of: tabs.at(i), matching: find.byType(Stack)).first);
+      expect(icon.center.dx, closeTo(rects[i].center.dx, 1));
+    }
+  });
 }

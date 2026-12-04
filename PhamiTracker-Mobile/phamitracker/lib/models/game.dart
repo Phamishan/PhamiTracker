@@ -72,11 +72,8 @@ const _valorantLogo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 2
     'c.12.152.308.25.505.247 2.455 0 4.91.003 7.365 0 .142.02.222-.174.116-.265C10.661 15.176 5.526 8.766.4 2.35'
     'c-.08-.094-.174-.272-.322-.184z"/></svg>';
 
-// A plain "L" in a ring: PhamiTracker's own mark for LOL (League of Legends is a trademark of Riot
-// Games; their logo isn't used).
-const _lolLogo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-    '<path d="M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zm0 2.4a9.6 9.6 0 1 1 0 19.2 9.6 9.6 0 0 1 0-19.2z"/>'
-    '<path d="M8 5.5h3.2v10h5.3v3H8z"/></svg>';
+// The L from the League of Legends wordmark, redrawn. League of Legends is a trademark of Riot Games.
+const _lolLogo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 78"><path d="M3 0H21L23 2V64H52L48 78H4L0 74V3Z"/></svg>';
 
 /// What differs between the games: wording, account fields, what data there is.
 extension GameRules on Game {

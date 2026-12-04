@@ -137,7 +137,7 @@ class _Cs2AccountTile extends StatelessWidget {
             width: 46,
             height: 46,
             decoration: BoxDecoration(color: cs2Color.withValues(alpha: 0.16), shape: BoxShape.circle),
-            child: const Center(child: Icon(Icons.gps_fixed_rounded, size: 22, color: cs2Color)),
+            child: const Center(child: Cs2Logo(size: 22, color: cs2Color)),
           ),
           const SizedBox(width: 14),
           Expanded(

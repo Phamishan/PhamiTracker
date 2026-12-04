@@ -152,6 +152,7 @@
   - Easier-to-read match rows
   - Recent matches show the last 20 games
   - Roomier game switcher
+  - New CS2 and LOL logos
   - Shorter texts in Settings and Search
   - Favourites sync retries if it fails
   - Locked to portrait
