@@ -21,6 +21,7 @@
 //   GET    /v1/valorant/matches/:id    full scoreboard for one VALORANT match  ?region=
 //   GET    /v1/search                  look anyone up without tracking them
 //   GET    /v1/premier                 a VALORANT Premier team and its league matches  ?name=&tag=
+//   POST   /v1/leaderboard             you and your favourites ranked by points this week / split
 //   GET    /v1/lol/matches/:id         full scoreboard for one LOL (League of Legends) match  ?server=
 //   GET    /v1/cs2/leetify             a CS2 player from Leetify (Premier, FACEIT, ratings)  ?q=<Steam link/ID>
 //   GET    /v1/cs2/leetify/matches/:id one Leetify match's scoreboard
@@ -146,6 +147,7 @@ async function route(request, env, ctx) {
   }
   if (parts[1] === "search" && parts.length === 2 && request.method === "GET") return search(env, url);
   if (parts[1] === "premier" && parts.length === 2 && request.method === "GET") return premierTeam(env, url);
+  if (parts[1] === "leaderboard" && parts.length === 2 && request.method === "POST") return leaderboard(request, env);
   if (parts[1] !== "players") return fail(404, "Not found");
 
   if (parts.length === 2 && request.method === "POST") return createPlayer(request, env);
@@ -249,7 +251,16 @@ async function route(request, env, ctx) {
       kind: row.kind,
       ...row.detail,
     }));
-  if (widget) return json({ ...base, matches: matches(5), session: latestSession(recent, fresh.game, now) });
+  if (widget) {
+    // The Rank Goal widget counts down to the end of the split / act, for every game.
+    const period = await currentPeriod(env, fresh.game, now, season).catch(() => null);
+    return json({
+      ...base,
+      matches: matches(5),
+      session: latestSession(recent, fresh.game, now),
+      period: period?.end && period.kind !== "recent" ? { kind: period.kind, end: period.end } : null,
+    });
+  }
 
   // Split/act recap and records, plus the one before it for a couple of weeks after a reset.
   const period = await currentPeriod(env, fresh.game, now, season).catch(() => null);
@@ -606,6 +617,79 @@ async function premierTeam(env, url) {
 
 // Favourites a phone can get notifications about.
 const MAX_FOLLOWS = 20;
+
+/**
+ * You and your favourites in one game, ranked by points gained this week or this split/act.
+ * Body: {game, range: "week" | "split", me: your playerId, players: [favourites, as searches]}.
+ * Favourites are looked up like a search and kept tracked (at most one update a day each), so
+ * their games keep being recorded.
+ */
+async function leaderboard(request, env) {
+  const body = await request.json().catch(() => null);
+  if (!body) return fail(400, "Expected JSON body");
+  const game = body.game;
+  if (!["apex", "valorant", "lol"].includes(game)) return fail(400, "game must be apex, valorant or lol");
+  const now = Date.now();
+
+  const me = typeof body.me === "string" ? body.me : null;
+  const ids = new Set(me ? [me] : []);
+  const missing = [];
+  for (const q of (Array.isArray(body.players) ? body.players : []).filter((q) => q?.game === game).slice(0, MAX_FOLLOWS)) {
+    const found = await resolvePlayer(env, q, { opened: false }).catch((err) => ({ error: err.message }));
+    if (found.player) ids.add(found.player.id);
+    else missing.push(q);
+  }
+  const list = [...ids];
+  if (list.length === 0) return json({ game, range: body.range === "split" ? "split" : "week", rows: [], missing });
+  const marks = list.map(() => "?").join(",");
+  await env.DB.prepare(
+    `UPDATE players SET last_searched_at = ? WHERE id IN (${marks}) AND (last_searched_at IS NULL OR last_searched_at < ?)`,
+  )
+    .bind(now, ...list, now - DAY)
+    .run();
+
+  const range = body.range === "split" ? "split" : "week";
+  const period = range === "split" ? await currentPeriod(env, game, now).catch(() => null) : null;
+  const since = range === "split" ? period?.start ?? now - 90 * DAY : now - 7 * DAY;
+
+  const players = (await env.DB.prepare(`SELECT * FROM players WHERE id IN (${marks})`).bind(...list).all()).results;
+  const games = (
+    await env.DB.prepare(`SELECT player_id, delta, detail FROM matches WHERE player_id IN (${marks}) AND kind = 'match' AND ts >= ?`)
+      .bind(...list, since)
+      .all()
+  ).results;
+  const totals = new Map(list.map((id) => [id, { delta: 0, games: 0, wins: 0 }]));
+  for (const m of games) {
+    const t = totals.get(m.player_id);
+    const detail = m.detail ? JSON.parse(m.detail) : {};
+    t.delta += m.delta;
+    t.games += 1;
+    if (detail.won ?? m.delta > 0) t.wins += 1;
+  }
+
+  const rows = players
+    .map((p) => {
+      const state = p.state ? JSON.parse(p.state) : null;
+      const t = totals.get(p.id);
+      return {
+        playerId: p.id,
+        me: p.id === me,
+        name: state?.name ?? p.name,
+        tag: hasTag(game) ? state?.tag ?? p.tag : null,
+        platform: p.platform,
+        region: p.region || null,
+        rank: rankLabel(game, state),
+        image: state?.rank?.image ?? (game === "valorant" ? valorantTierIcon(state?.rank?.tier) : null),
+        score: p.score,
+        delta: t.delta,
+        games: t.games,
+        wins: t.wins,
+        losses: t.games - t.wins,
+      };
+    })
+    .sort((a, b) => b.delta - a.delta || (b.score ?? 0) - (a.score ?? 0));
+  return json({ game, range, since, period: period?.name ?? null, rows, missing });
+}
 
 // Searches hit the game APIs directly, so repeat lookups of the same player are cached briefly.
 const SEARCH_CACHE_MS = 60_000;

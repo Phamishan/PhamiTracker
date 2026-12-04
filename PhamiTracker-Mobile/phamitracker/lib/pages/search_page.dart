@@ -223,16 +223,6 @@ class _SearchPageState extends State<SearchPage> {
             ],
             const SizedBox(height: 28),
             GradientButton(game: game, label: 'Search', busy: _busy, onPressed: _search),
-            const SizedBox(height: 14),
-            Text(
-              _premier
-                  ? 'Shows the team\'s division, points, record, league matches and roster.'
-                  : game == Game.valorant
-                  ? 'Shows their rank and recent ranked games, and keeps tracking them for 3 weeks.'
-                  : 'Shows their live rank, and records their ranked games for 3 weeks after you search.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.4),
-            ),
           ],
           if (!_cs2 && AppScope.of(context).favorites.isNotEmpty) ...[
             const SectionTitle('Favourites'),
@@ -464,7 +454,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 onOpen: (stat) => _openGames(stat, byMap: true),
               ),
             ],
-            SectionTitle(s.matches.isEmpty ? 'Recent Matches' : 'Recent Matches · ${s.matches.length}'),
+            SectionTitle(MatchList.title(s.matches.length)),
             MatchList(
               game: game,
               matches: s.matches,

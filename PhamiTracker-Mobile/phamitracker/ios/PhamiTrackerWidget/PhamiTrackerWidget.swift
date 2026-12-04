@@ -42,12 +42,12 @@ private let danishClockFormat: DateFormatter = {
 
 private func danishClock(_ date: Date) -> String { danishClockFormat.string(from: date) }
 
-/// "Today, 13:48", "Yesterday, 21:02", "Sun 1 Nov, 18:30" (matchDate in match_list.dart).
+/// "Today, 13:48", "Yesterday, 21:02", "1 Nov, 18:30" (matchDateShort in match_list.dart).
 private func matchDate(_ date: Date) -> String {
   let time = danishClock(date)
   if Calendar.current.isDateInToday(date) { return "Today, \(time)" }
   if Calendar.current.isDateInYesterday(date) { return "Yesterday, \(time)" }
-  return "\(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))), \(time)"
+  return "\(date.formatted(.dateTime.day().month(.abbreviated))), \(time)"
 }
 
 private func signed(_ n: Int) -> String { n > 0 ? "+\(n)" : "\(n)" }
@@ -357,6 +357,15 @@ struct Snapshot: Codable {
 
     var splitEndDate: Date? { splitEnd.map { Date(timeIntervalSince1970: $0 / 1000) } }
   }
+  /// The current split / act's end, for every game (the Rank Goal countdown).
+  struct Period: Codable {
+    let kind: String?
+    let end: Double?
+
+    var endDate: Date? { end.map { Date(timeIntervalSince1970: $0 / 1000) } }
+    /// "Act" (VALORANT) or "Split".
+    var noun: String { kind == "act" ? "Act" : "Split" }
+  }
   struct Day: Codable { let day: String; let score: Int?; let delta: Int }
   struct Match: Codable {
     let ts: Double
@@ -417,6 +426,7 @@ struct Snapshot: Codable {
   var history: [Day]? = nil
   var matches: [Match]? = nil
   var season: Season? = nil
+  var period: Period? = nil
   var session: Session? = nil
 
   var polledDate: Date? { polledAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
@@ -732,7 +742,7 @@ struct RPTodayWidget: Widget {
       RPTodayView(entry: entry)
     }
     .configurationDisplayName("RP Today")
-    .description("Rank points won or lost today.")
+    .description("Points, games and W/L today.")
     .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
   }
 }
@@ -743,7 +753,7 @@ struct RankGoalWidget: Widget {
       RankGoalView(entry: entry)
     }
     .configurationDisplayName("Rank Goal")
-    .description("Your current rank and how far you are from your goal.")
+    .description("Your goal and how far away it is.")
     .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
   }
 }
@@ -754,7 +764,7 @@ struct ClimbWidget: Widget {
       ClimbView(entry: entry)
     }
     .configurationDisplayName("Climb")
-    .description("Your rank points over time: all time, 3 months, 1 month, 14 days or 7 days.")
+    .description("Your climb, from 7 days to all time.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
   }
 }
@@ -765,7 +775,7 @@ struct MapRotationWidget: Widget {
       MapRotationView(entry: entry)
     }
     .configurationDisplayName("Map Rotation")
-    .description("The current Apex map and when it changes.")
+    .description("The Apex map now, with a countdown.")
     .contentMarginsDisabled()
     .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
   }
@@ -777,7 +787,7 @@ struct LastSessionWidget: Widget {
       LastSessionView(entry: entry)
     }
     .configurationDisplayName("Last Session")
-    .description("Your latest session: points, games, wins and losses.")
+    .description("Your latest session at a glance.")
     .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
   }
 }
@@ -1035,7 +1045,7 @@ private struct MatchRow: View {
         HStack(spacing: 6) {
           MonoLabel(matchDate(Date(timeIntervalSince1970: match.ts / 1000)), size: 8)
           if let change = match.rankChange(game) {
-            Text("\(change.up ? "Rank up" : "Rank down") · \(change.rank)".uppercased())
+            Text("\(change.up ? "▲" : "▼") \(change.rank)".uppercased())
               .font(grotesk(8, .bold))
               .foregroundStyle(change.up ? deltaColor(1) : deltaColor(-1))
               .lineLimit(1)
@@ -1394,9 +1404,12 @@ struct RankGoalView: View {
 
   var paceText: String {
     // Wingman-style: the pace needed to make the goal before the split resets.
-    if let end = entry.snapshot?.season?.splitEndDate, end > .now {
+    // The split / act end (every game), or Apex's season data from older snapshots.
+    let period = entry.snapshot?.period
+    if let end = period?.endDate ?? entry.snapshot?.season?.splitEndDate, end > .now {
+      let noun = period?.noun ?? "Split"
       let hours = Int(end.timeIntervalSinceNow / 3600)
-      let ends = hours < 24 ? "Split ends in \(hours)h" : "Split ends in \(hours / 24)d"
+      let ends = hours < 24 ? "\(noun) ends in \(hours)h" : "\(noun) ends in \(hours / 24)d"
       guard remaining > 0 else { return ends }
       let perDay = Int((Double(remaining) / Double(max(1, hours / 24))).rounded(.up))
       return "\(ends) · ~\(perDay) \(entry.game.unit)/day"

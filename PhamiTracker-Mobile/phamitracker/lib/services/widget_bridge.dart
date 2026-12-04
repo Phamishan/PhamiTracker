@@ -59,6 +59,9 @@ class WidgetBridge {
       'polledAt': s.polledAt?.millisecondsSinceEpoch,
       if (s.season?.splitEnd != null)
         'season': {'season': s.season!.name, 'split': s.season!.split, 'splitEnd': s.season!.splitEnd!.millisecondsSinceEpoch},
+      // The split / act end for every game (the Rank Goal widget's countdown).
+      if (s.split case final split? when split.end != null && split.kind != 'recent')
+        'period': {'kind': split.kind, 'end': split.end!.millisecondsSinceEpoch},
       'history': [
         for (final d in s.history.skip(s.history.length > 7 ? s.history.length - 7 : 0))
           {'day': d.day.toIso8601String().substring(0, 10), 'score': d.score, 'delta': d.delta},

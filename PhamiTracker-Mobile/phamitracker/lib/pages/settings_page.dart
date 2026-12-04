@@ -17,15 +17,14 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Settings', style: AppText.display(24, weight: FontWeight.w500))),
+      appBar: AppBar(
+        title: Text('Settings', style: AppText.display(24, weight: FontWeight.w500)),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 40),
         children: [
           const SectionTitle('Accounts'),
-          for (final game in Game.values) ...[
-            _AccountTile(game: game),
-            const SizedBox(height: 10),
-          ],
+          for (final game in Game.values) ...[_AccountTile(game: game), const SizedBox(height: 10)],
           const _Cs2AccountTile(),
           const SizedBox(height: 10),
           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
@@ -39,20 +38,20 @@ class SettingsPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Bullet(Icons.bolt_rounded, 'RP Today', 'Points won or lost today, plus matches and W/L.'),
+                _Bullet(Icons.bolt_rounded, 'RP Today', 'Points, games and W/L today.'),
                 SizedBox(height: 14),
-                _Bullet(Icons.sports_esports_rounded, 'Last Session', 'Your latest session: points, games, W/L, best and worst game.'),
+                _Bullet(Icons.sports_esports_rounded, 'Last Session', 'Your latest session at a glance.'),
                 SizedBox(height: 14),
-                _Bullet(Icons.flag_rounded, 'Rank Goal', 'Your goal rank and how far you are from it.'),
+                _Bullet(Icons.flag_rounded, 'Rank Goal', 'Your goal and how far away it is.'),
                 SizedBox(height: 14),
-                _Bullet(Icons.show_chart_rounded, 'Climb', 'Your RP/RR over all time, 3 months, 1 month, 14 days or 7 days, with your last 5 matches on the large size.'),
+                _Bullet(Icons.show_chart_rounded, 'Climb', 'Your climb, from 7 days to all time.'),
                 SizedBox(height: 14),
-                _Bullet(Icons.map_rounded, 'Map Rotation', 'Current Apex ranked or pubs map with a live countdown.'),
+                _Bullet(Icons.map_rounded, 'Map Rotation', 'The Apex map now, with a countdown.'),
                 SizedBox(height: 14),
                 _Bullet(
                   Icons.touch_app_rounded,
                   'Customise',
-                  'Long-press a widget → Edit Widget to switch game, chart range or map mode. All widgets also come in lock screen sizes.',
+                  'Long-press → Edit Widget to pick Apex, VALORANT or LOL. Lock screen sizes too.',
                 ),
               ],
             ),
@@ -69,7 +68,8 @@ class SettingsPage extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           const Text(
-            "Data from apexlegendsapi.com and HenrikDev. PhamiTracker isn't endorsed by EA, Respawn or Riot Games.",
+            "Data from apexlegendsapi.com, HenrikDev, Riot Games and FACEIT. CS2 Premier: Data Provided by Leetify. "
+            "Not endorsed by EA, Respawn, Riot Games, Valve, Leetify or FACEIT.",
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.textFaint, fontSize: 12),
           ),
@@ -145,13 +145,19 @@ class _Cs2AccountTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('CS2', style: TextStyle(fontWeight: FontWeight.w900)),
-                Text(link == null ? 'Not linked' : '${link.name} · ${link.source.label}', style: const TextStyle(color: AppColors.textDim, fontSize: 13)),
+                Text(
+                  link == null ? 'Not linked' : '${link.name} · ${link.source.label}',
+                  style: const TextStyle(color: AppColors.textDim, fontSize: 13),
+                ),
               ],
             ),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LinkCs2Page())),
-            child: Text(link == null ? 'Link' : 'Change', style: const TextStyle(color: cs2Color, fontWeight: FontWeight.w800)),
+            child: Text(
+              link == null ? 'Link' : 'Change',
+              style: const TextStyle(color: cs2Color, fontWeight: FontWeight.w800),
+            ),
           ),
           if (link != null)
             IconButton(
@@ -220,7 +226,10 @@ class _AccountTile extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LinkAccountPage(game: game))),
-            child: Text(account == null ? 'Link' : 'Change', style: TextStyle(color: game.glow, fontWeight: FontWeight.w800)),
+            child: Text(
+              account == null ? 'Link' : 'Change',
+              style: TextStyle(color: game.glow, fontWeight: FontWeight.w800),
+            ),
           ),
           if (account != null)
             IconButton(
@@ -297,16 +306,20 @@ class _LiveActivityTile extends StatelessWidget {
             children: [
               Icon(Icons.phone_iphone_rounded, color: on ? AppColors.accent : AppColors.textFaint),
               const SizedBox(width: 14),
-              const Expanded(child: Text('Show sessions automatically', style: TextStyle(fontWeight: FontWeight.w600))),
+              const Expanded(
+                child: Text('Show sessions automatically', style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
               Switch(
                 value: on,
                 activeThumbColor: AppColors.accent,
                 onChanged: (value) async {
                   final ok = await state.setLiveActivityEnabled(value);
                   if (!ok && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('Needs iOS 17.2 or newer, with Live Activities allowed for PhamiTracker in iOS Settings.'),
-                    ));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Needs iOS 17.2 or newer, with Live Activities allowed for PhamiTracker in iOS Settings.'),
+                      ),
+                    );
                   }
                 },
               ),
@@ -316,9 +329,7 @@ class _LiveActivityTile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Text(
-              'Your session appears on the lock screen and in the Dynamic Island when you load into an Apex '
-              'match, or after your first VALORANT ranked game, without opening the app. It updates after '
-              'every game and ends 45 minutes after your last one. Turning this off stops it completely.',
+              'Your session on the lock screen and Dynamic Island. Starts by itself when you play Apex, VALORANT or LOL.',
               style: const TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.4),
             ),
           ),
@@ -346,16 +357,17 @@ class _NotificationsTile extends StatelessWidget {
             children: [
               Icon(Icons.notifications_rounded, color: on ? AppColors.accent : AppColors.textFaint),
               const SizedBox(width: 14),
-              const Expanded(child: Text('Goals & favourites', style: TextStyle(fontWeight: FontWeight.w600))),
+              const Expanded(
+                child: Text('Goals & favourites', style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
               Switch(
                 value: on,
                 activeThumbColor: AppColors.accent,
                 onChanged: (value) async {
                   final ok = await state.setNotificationsEnabled(value);
                   if (!ok && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('Allow notifications for PhamiTracker in iOS Settings first.'),
-                    ));
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('Allow notifications for PhamiTracker in iOS Settings first.')));
                   }
                 },
               ),
@@ -365,12 +377,20 @@ class _NotificationsTile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Text(
-              'Get a heads-up when you reach your rank goal, and when a favourite ranks up or down, goes on '
-              'a win or loss streak, or wraps up a session. Star players on their page in Search. '
+              'Your goal, your Wrapped, and rank ups, streaks and sessions of favourites. Tap one to open it. '
               '${count == 0 ? 'You have no favourites yet.' : 'Following $count ${count == 1 ? 'player' : 'players'}.'}',
               style: const TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.4),
             ),
           ),
+          // Favourites the worker couldn't look up, so they get no notifications.
+          if (state.notificationsEnabled && state.missingFavorites.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8, right: 8),
+              child: Text(
+                "Couldn't find ${state.missingFavorites.map((q) => q.label).join(', ')}. Check the name or platform, then favourite them again.",
+                style: const TextStyle(color: AppColors.loss, fontSize: 13, height: 1.4),
+              ),
+            ),
         ],
       ),
     );

@@ -17,6 +17,8 @@ Future<void> main() async {
     // No .env bundled: the app shows "not configured" instead of crashing.
   }
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
+  // Portrait only (also set in ios/Runner/Info.plist, which covers the launch screen).
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
   final state = AppState(api: TrackerApi(TrackerConfig.fromEnv()), prefs: await SharedPreferences.getInstance());
   runApp(PhamiTrackerApp(state: state));
 }

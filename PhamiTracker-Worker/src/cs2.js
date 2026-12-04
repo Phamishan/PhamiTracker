@@ -67,7 +67,11 @@ export async function fetchLeetifyProfile(env, { steam64, leetifyId }) {
 }
 
 /** "premier" / "faceit" / "wingman" / "competitive" / "matchmaking" from Leetify's labels. */
-const kindOf = (rankType, dataSource) => {
+/** Valve's rank types, which Leetify sends with matchmaking games (Premier is "matchmaking" + 11). */
+const RANK_TYPES = { 11: "premier", 12: "competitive", 7: "wingman" };
+
+export const kindOf = (rankType, dataSource) => {
+  if (RANK_TYPES[Number(rankType)]) return RANK_TYPES[Number(rankType)];
   const s = `${rankType ?? ""} ${dataSource ?? ""}`.toLowerCase();
   if (s.includes("premier")) return "premier";
   if (s.includes("faceit")) return "faceit";
@@ -89,14 +93,10 @@ export function normalizeLeetifyProfile(p) {
     privacy: p?.privacy_mode ?? null,
     winrate: p?.winrate ?? null,
     totalMatches: p?.total_matches ?? null,
+    // The Premier page: the CS Rating and Wingman. FACEIT has its own source, and per-map
+    // Competitive ranks aren't Premier.
     premier: ranks.premier ?? null,
-    faceitLevel: ranks.faceit ?? null,
-    faceitElo: ranks.faceit_elo ?? null,
     wingman: ranks.wingman ?? null,
-    renown: ranks.renown ?? null,
-    leetify: ranks.leetify ?? null,
-    // Maps they're unranked on (rank 0) are left out.
-    competitive: (ranks.competitive ?? []).filter((c) => c.rank > 0).map((c) => ({ map: mapName(c.map_name), rank: c.rank })),
     // Shown exactly as Leetify gives them (its guidelines: no renaming or rescaling).
     ratings: p?.rating
       ? {
@@ -107,7 +107,8 @@ export function normalizeLeetifyProfile(p) {
           opening: p.rating.opening ?? null,
         }
       : null,
-    matches: (p?.recent_matches ?? []).map((m) => ({
+    // Only Premier matches (not Competitive, Wingman, FACEIT, HLTV or other platforms).
+    matches: (p?.recent_matches ?? []).filter((m) => kindOf(m.rank_type, m.data_source) === "premier").map((m) => ({
       id: m.id,
       finishedAt: Date.parse(m.finished_at) || null,
       kind: kindOf(m.rank_type, m.data_source),
@@ -131,7 +132,8 @@ export async function fetchLeetifyMatch(env, id) {
     source: "leetify",
     id: m.id,
     map: mapName(m.map_name),
-    mode: kindOf(null, m.data_source),
+    // Only Premier matches are listed for Leetify profiles.
+    mode: m.data_source === "matchmaking" ? "premier" : kindOf(null, m.data_source),
     startedAt: Date.parse(m.finished_at) || null,
     teams: teams.map((n) => {
       const other = teams.find((x) => x !== n);

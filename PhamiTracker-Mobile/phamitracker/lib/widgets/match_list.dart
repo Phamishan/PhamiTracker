@@ -20,12 +20,19 @@ import 'common.dart';
   return (rank: after, up: after.minScore > before.minScore);
 }
 
-/// Every rank change the worker picked up, newest first. Shows five, scrolls for the rest.
+/// The latest rank changes, newest first: the last [recentLimit] games, five showing and the rest
+/// scrolling. (Sessions, Today and the other stats still count every game they have.)
 class MatchList extends StatelessWidget {
   const MatchList({super.key, required this.game, required this.matches, this.emptyText, this.onOpen, this.showAll = false});
 
   static const visibleRows = 5;
   static const rowHeight = 64.0;
+
+  /// How many games Recent Matches lists.
+  static const recentLimit = 20;
+
+  /// "Recent Matches · 20".
+  static String title(int count) => count == 0 ? 'Recent Matches' : 'Recent Matches · ${math.min(count, recentLimit)}';
 
   final Game game;
   final List<MatchEntry> matches;
@@ -63,22 +70,23 @@ class MatchList extends StatelessWidget {
         ),
       );
     }
+    final recent = matches.take(recentLimit).toList();
     return TrackerCard(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: SizedBox(
-        height: rowHeight * math.min(matches.length, visibleRows),
+        height: rowHeight * math.min(recent.length, visibleRows),
         child: Scrollbar(
           child: ListView.separated(
             padding: EdgeInsets.zero,
             physics: const ClampingScrollPhysics(),
-            itemCount: matches.length,
+            itemCount: recent.length,
             separatorBuilder: (_, _) => const Divider(height: 1, indent: 18, endIndent: 18, color: AppColors.border),
             itemBuilder: (context, i) => SizedBox(
               height: rowHeight - 1,
               child: _MatchTile(
                 game: game,
-                match: matches[i],
-                onTap: onOpen != null && matches[i].matchId != null ? () => onOpen!(matches[i]) : null,
+                match: recent[i],
+                onTap: onOpen != null && recent[i].matchId != null ? () => onOpen!(recent[i]) : null,
               ),
             ),
           ),
@@ -98,14 +106,16 @@ class _MatchTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = match.isAdjustment ? AppColors.textDim : AppColors.delta(match.delta);
+    final change = rankChangeOf(game, match);
     final title = match.isAdjustment
         ? 'Rank adjustment'
         : [match.character, match.map].nonNulls.join(' · ').ifEmpty('Ranked match');
-    final details = [
-      matchDate(match.time),
+    // K/D/A and the round score, under the points (so they never get cut off).
+    final stats = [
       if (match.kills != null) '${match.kills}/${match.deaths}/${match.assists}',
       if (match.roundsWon != null) '${match.roundsWon}–${match.roundsLost}',
-    ].join('  ·  ');
+    ].join(' · ');
+    final when = matchDateShort(match.time);
 
     return InkWell(
       onTap: onTap,
@@ -113,14 +123,19 @@ class _MatchTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 18),
         child: Row(
           children: [
-            // Result tile: green up arrow for a gain, red down for a loss.
+            // Result tile: up for a gain, down for a loss; a double arrow when it changed the rank.
             Container(
               width: 40,
               height: 40,
-              decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: change == null ? 0.14 : 0.24),
+                borderRadius: BorderRadius.circular(10),
+              ),
               child: Icon(
                 match.isAdjustment
                     ? Icons.tune_rounded
+                    : change != null
+                    ? (change.up ? Icons.keyboard_double_arrow_up_rounded : Icons.keyboard_double_arrow_down_rounded)
                     : match.delta >= 0
                     ? Icons.arrow_upward_rounded
                     : Icons.arrow_downward_rounded,
@@ -134,20 +149,18 @@ class _MatchTile extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(title.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.display(15)),
-                      ),
-                      if (rankChangeOf(game, match) case final change?) ...[
-                        const SizedBox(width: 8),
-                        _RankChangeTag(up: change.up, rank: change.rank.label),
-                      ],
-                    ],
-                  ),
+                  Text(title.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.display(15)),
                   const SizedBox(height: 3),
-                  Text(
-                    details.toUpperCase(),
+                  Text.rich(
+                    TextSpan(children: [
+                      // "▲ ASCENDANT 2 · " when this game changed the rank.
+                      if (change != null)
+                        TextSpan(
+                          text: '${change.up ? '▲' : '▼'} ${change.rank.label.toUpperCase()}  ·  ',
+                          style: AppText.label(size: 10, color: change.up ? AppColors.gain : AppColors.loss),
+                        ),
+                      TextSpan(text: when.toUpperCase()),
+                    ]),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppText.label(size: 10),
@@ -156,7 +169,17 @@ class _MatchTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text('${signed(match.delta)} ${game.unit}', style: AppText.display(17, color: color)),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text('${signed(match.delta)} ${game.unit}', style: AppText.display(17, color: color)),
+                if (stats.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(stats, style: AppText.mono(size: 11, color: AppColors.textDim)),
+                ],
+              ],
+            ),
             if (onTap != null) ...[
               const SizedBox(width: 4),
               const Icon(Icons.chevron_right_rounded, color: AppColors.textFaint, size: 20),
@@ -168,26 +191,16 @@ class _MatchTile extends StatelessWidget {
   }
 }
 
-/// "RANK UP · GOLD I" in green, "RANK DOWN · GOLD II" in red.
-class _RankChangeTag extends StatelessWidget {
-  const _RankChangeTag({required this.up, required this.rank});
-
-  final bool up;
-  final String rank;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = up ? AppColors.gain : AppColors.loss;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
-      child: Text(
-        '${up ? 'Rank up' : 'Rank down'} · $rank'.toUpperCase(),
-        maxLines: 1,
-        style: AppText.label(size: 9, color: color),
-      ),
-    );
-  }
+/// "Today, 13:48", "Yesterday, 21:02", "20 Oct, 18:30" (with the year once it isn't this year):
+/// [matchDate] without the weekday, for the match rows.
+String matchDateShort(DateTime time, {DateTime? now}) {
+  final today = DateUtils.dateOnly(now ?? DateTime.now());
+  final day = DateUtils.dateOnly(time);
+  final clock = DateFormat.Hm().format(time);
+  if (day == today) return 'Today, $clock';
+  if (day == today.subtract(const Duration(days: 1))) return 'Yesterday, $clock';
+  final date = day.year == today.year ? DateFormat('d MMM') : DateFormat('d MMM yyyy');
+  return '${date.format(time)}, $clock';
 }
 
 /// "Today, 13:48", "Yesterday, 21:02", "Sun 1 Nov, 18:30" (with the year once it isn't this year).

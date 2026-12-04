@@ -315,3 +315,47 @@ test("linking the same Apex account by its EA name and its in-game name gives on
   assert.equal(byEaName.player.id, byInGameName.player.id);
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM players").get().n, 1);
 });
+
+test("leaderboard: you and your favourites by points this week, kept tracked", async () => {
+  const { default: worker } = await import("../src/index.js");
+  const DB = d1();
+  const now = Date.now();
+  const add = (id, name, score, deltas, daysAgo = 1) => {
+    DB.raw.prepare(`INSERT INTO players (id, game, name, tag, platform, region, score, state, last_opened_at, created_at)
+                    VALUES (?, 'apex', ?, '', 'PC', '', ?, ?, 0, 0)`)
+      .run(id, name.toLowerCase(), score, JSON.stringify({ name, rank: { name: "Platinum", div: 1 } }));
+    for (const d of deltas) {
+      DB.raw.prepare("INSERT INTO matches (player_id, ts, delta, score_after, kind, detail) VALUES (?, ?, ?, 0, 'match', '{}')")
+        .run(id, now - daysAgo * 86_400_000, d);
+    }
+  };
+  add("me", "PHAMI", 11374, [120, -30, 60]); // +150
+  add("f1", "meeji", 8852, [200, 50]); // +250
+  add("f2", "jacobfis1", 8107, [-40]); // -40
+  add("old", "Oldie", 9000, [500], 30); // a month ago: not this week
+  const call = (body) =>
+    worker.fetch(new Request("https://t.test/v1/leaderboard", { method: "POST", body: JSON.stringify(body) }), { DB }, { waitUntil: () => {} })
+      .then((r) => r.json());
+
+  const res = await call({
+    game: "apex",
+    range: "week",
+    me: "me",
+    players: [
+      { game: "apex", name: "meeji", platform: "PC" },
+      { game: "apex", name: "jacobfis1", platform: "PC" },
+      { game: "apex", name: "Oldie", platform: "PC" },
+      { game: "valorant", name: "someone", tag: "x", platform: "pc", region: "eu" }, // other game: ignored
+    ],
+  });
+  assert.deepEqual(res.rows.map((r) => [r.name, r.delta, r.games, r.me]), [
+    ["meeji", 250, 2, false],
+    ["PHAMI", 150, 3, true],
+    ["Oldie", 0, 0, false],
+    ["jacobfis1", -40, 1, false],
+  ]);
+  assert.equal(res.rows[0].rank, "Platinum I");
+  assert.deepEqual([res.rows[1].wins, res.rows[1].losses], [2, 1]);
+  // Favourites stay tracked, like a search.
+  assert.ok(DB.raw.prepare("SELECT last_searched_at FROM players WHERE id = 'f1'").get().last_searched_at >= now);
+});

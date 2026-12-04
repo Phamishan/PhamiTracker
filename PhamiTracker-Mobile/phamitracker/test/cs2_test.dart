@@ -92,7 +92,10 @@ void main() {
 
     expect(asked.last.queryParameters['q'], 'https://steamcommunity.com/profiles/$_steam');
     expect(find.text('15,230'), findsWidgets); // CS Rating (and the match's rating after)
-    expect(find.text('Level 7 · 1,534'), findsOneWidget);
+    // Premier profiles show nothing from FACEIT, and no per-map Competitive ranks.
+    expect(find.textContaining('Level 7'), findsNothing);
+    expect(find.text('FACEIT'), findsNothing);
+    expect(find.text('Competitive'), findsNothing);
     expect(find.text('Master Guardian II'), findsOneWidget); // Wingman 12
     await tester.scrollUntilVisible(find.text('78'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('78'), findsOneWidget); // Aim, as Leetify shows it
@@ -136,7 +139,7 @@ void main() {
     final state = await _state(asked);
     await tester.pumpWidget(AppScope(state: state, child: const MaterialApp(home: HomePage())));
     await tester.pump();
-    await tester.tap(find.text('CS2'));
+    await tester.tap(find.byTooltip('CS2'));
     await tester.pumpAndSettle();
     expect(find.text('SEE YOUR CS2 RANK'), findsOneWidget);
     await tester.tap(find.text('LINK CS2 ACCOUNT'));
@@ -152,7 +155,8 @@ void main() {
     expect(find.text('CS RATING · PREMIER'), findsOneWidget);
     expect(find.text('15,230'), findsWidgets);
     expect(find.text('TODAY'), findsOneWidget);
-    expect(find.text('Leetify ratings'), findsOneWidget);
+    expect(find.text('Ratings'), findsOneWidget);
+    expect(find.text('PREMIER'), findsWidgets); // the source, no longer "Leetify"
     await tester.scrollUntilVisible(find.text('View on Leetify'), 200, scrollable: find.byType(Scrollable).first);
     // At the bottom, and in the (shareable) session card.
     expect(find.byType(LeetifyAttribution), findsWidgets);
@@ -248,5 +252,32 @@ void main() {
     expect(find.text('15,230 → 15,400'), findsOneWidget);
     expect(find.text('1 / 2'), findsOneWidget);
     expect(find.byType(LeetifyAttribution), findsOneWidget);
+  });
+
+  test('Premier profiles keep only Premier matches, whatever the response holds', () {
+    final p = Cs2Profile.fromJson({
+      ..._leetify,
+      'matches': [
+        {'id': 'p', 'finishedAt': 1, 'kind': 'premier', 'outcome': 'win', 'rank': 15230},
+        {'id': 'f', 'finishedAt': 2, 'kind': 'faceit', 'outcome': 'loss'},
+        {'id': 'c', 'finishedAt': 3, 'kind': 'competitive', 'outcome': 'win'},
+      ],
+    });
+    expect(p.matches.map((m) => m.id), ['p']);
+    expect(Cs2Source.leetify.label, 'Premier');
+    final faceit = Cs2Profile.fromJson({'source': 'faceit', 'name': 'x', 'url': 'u', 'matches': [{'id': 'f', 'kind': 'faceit'}]});
+    expect(faceit.matches.length, 1);
+  });
+
+  test('CS2 head to head: Premier compares Premier things, FACEIT compares FACEIT', () {
+    final me = Cs2Profile.fromJson({..._leetify});
+    final them = Cs2Profile.fromJson({..._leetify, 'name': 'Rival', 'premier': 16000});
+    final premierRows = cs2CompareRows(me, them).map((r) => r.label);
+    expect(premierRows, containsAll(['CS Rating', 'Wingman', 'Aim']));
+    expect(premierRows.where((l) => l.contains('FACEIT')), isEmpty);
+    final f1 = Cs2Profile.fromJson({'source': 'faceit', 'name': 'a', 'url': 'u', 'faceitElo': 1500, 'faceitLevel': 7});
+    final f2 = Cs2Profile.fromJson({'source': 'faceit', 'name': 'b', 'url': 'u', 'faceitElo': 1700, 'faceitLevel': 8});
+    expect(cs2CompareRows(f1, f2).map((r) => r.label), containsAll(['FACEIT Elo', 'FACEIT level']));
+    expect(cs2CompareRows(f1, f2).map((r) => r.label), isNot(contains('CS Rating')));
   });
 }

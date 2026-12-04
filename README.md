@@ -8,7 +8,7 @@
 🎯 - Rank goals, celebrations & Apex Predator cutoff
 🗺️ - Stats per map, legend, agent, champion & role
 📜 - Match history, sessions, split/act recaps & Wrapped
-🔍 - Search any player, favourites & head-to-head
+🔍 - Search any player, favourites, leaderboard & head-to-head
 🏆 - VALORANT Premier teams
 🔫 - CS2 Premier (Leetify) & FACEIT lookups
 📱 - Widgets & automatic Live Activity
@@ -146,3 +146,13 @@
   - Tapping a notification opens what it's about (Wrapped, your goal or the player)
   - The rank goal now counts down to the end of the act (VALORANT) and season (LOL)
   - Bigger LOL rank icons
+- 1.1.7 - 04/12/2026
+  - Added a favourites leaderboard
+  - CS2: only Premier and FACEIT games
+  - Easier-to-read match rows
+  - Recent matches show the last 20 games
+  - Roomier game switcher
+  - Shorter texts in Settings and Search
+  - Favourites sync retries if it fails
+  - Locked to portrait
+  - Rank Goal widget counts down for every game

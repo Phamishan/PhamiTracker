@@ -11,7 +11,7 @@ import '../services/tracker_api.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/insight_cards.dart';
-import '../widgets/match_list.dart' show matchDate;
+import '../widgets/match_list.dart' show MatchList, matchDate;
 import 'compare_page.dart' show CompareRow;
 
 final _number = NumberFormat.decimalPattern();
@@ -21,8 +21,8 @@ Future<void> _open(String url) async {
   await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 }
 
-/// Looking up a CS2 player, as the Search page's CS2 tab: Premier and more from Leetify (Steam
-/// link / ID), or FACEIT (nickname). Live lookups only: Leetify's guidelines don't allow storing
+/// Looking up a CS2 player, as the Search page's CS2 tab: Premier (Leetify's data, by Steam link
+/// / ID), or FACEIT (nickname). Live lookups only: Leetify's guidelines don't allow storing
 /// its data, so CS2 isn't tracked.
 class Cs2SearchPanel extends StatefulWidget {
   const Cs2SearchPanel({super.key});
@@ -109,14 +109,6 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
         ],
         const SizedBox(height: 28),
         Cs2Button(label: 'Search', busy: _busy, onPressed: () => _search(_source, _query.text)),
-        const SizedBox(height: 14),
-        Text(
-          _source == Cs2Source.leetify
-              ? 'Premier rating, FACEIT, Wingman, aim and recent matches for players on Leetify. Paste their Steam profile link.'
-              : 'FACEIT Elo, level and recent matches for any FACEIT player.',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.4),
-        ),
         if (_recent.isNotEmpty) ...[
           const SectionTitle('Recent'),
           TrackerCard(
@@ -131,7 +123,7 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
                       onTap: _busy ? null : () => _search(r['source'] == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify, r['q']!),
                       leading: const Icon(Icons.gps_fixed_rounded, size: 20, color: cs2Color),
                       title: Text(r['name'] ?? r['q']!, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text((r['source'] == 'faceit' ? 'FACEIT' : 'Leetify').toUpperCase(), style: AppText.label(size: 9, color: AppColors.textFaint)),
+                      subtitle: Text((r['source'] == 'faceit' ? 'FACEIT' : 'Premier').toUpperCase(), style: AppText.label(size: 9, color: AppColors.textFaint)),
                       trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textFaint),
                     ),
                   ],
@@ -146,7 +138,7 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
   }
 }
 
-/// The source switch (Leetify / FACEIT) and what to look up, for search and linking.
+/// The source switch (Premier / FACEIT) and what to look up, for search and linking.
 class Cs2SourceFields extends StatelessWidget {
   const Cs2SourceFields({super.key, required this.source, required this.controller, required this.onSource, required this.onSubmitted});
 
@@ -171,7 +163,7 @@ class Cs2SourceFields extends StatelessWidget {
         SegmentToggle(
           values: Cs2Source.values,
           selected: source,
-          label: (s) => s == Cs2Source.leetify ? 'Premier · Leetify' : 'FACEIT',
+          label: (s) => s.label,
           onChanged: onSource,
         ),
       ],
@@ -248,7 +240,8 @@ class _ViewOn extends StatelessWidget {
       child: TextButton(
         onPressed: () => _open(url),
         child: Text(
-          'View on ${source.label}',
+          // Leetify's guidelines: link back to it by name, whatever the source is called here.
+          source == Cs2Source.leetify ? 'View on Leetify' : 'View on FACEIT',
           style: TextStyle(color: color, fontWeight: FontWeight.w700, decoration: TextDecoration.underline, decorationColor: color),
         ),
       ),
@@ -318,7 +311,7 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
               Cs2SessionsCard(profile: p, player: p.name),
             ],
             if (leetify && (p.aim != null || p.positioning != null || p.utility != null)) ...[
-              const SectionTitle('Leetify ratings'),
+              const SectionTitle('Ratings'),
               TrackerCard(
                 child: FactGrid(columns: 3, [
                   // Leetify's 0-100 scores, named and shown as Leetify does ("Aim 78", no %).
@@ -328,25 +321,7 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
                 ]),
               ),
             ],
-            if (p.competitive.isNotEmpty) ...[
-              const SectionTitle('Competitive'),
-              TrackerCard(
-                child: Column(
-                  children: [
-                    for (final (i, c) in p.competitive.indexed) ...[
-                      if (i > 0) const Divider(height: 18, color: AppColors.border),
-                      Row(
-                        children: [
-                          Expanded(child: Text(c.map.toUpperCase(), style: AppText.display(14))),
-                          Text(skillGroup(c.rank) ?? '${c.rank}', style: AppText.label(size: 11, color: AppColors.text)),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-            SectionTitle(p.matches.isEmpty ? 'Recent Matches' : 'Recent Matches · ${p.matches.length}'),
+            SectionTitle(MatchList.title(p.matches.length)),
             if (p.matches.isEmpty)
               const TrackerCard(child: Text('No recent matches.', style: TextStyle(color: AppColors.textDim)))
             else
@@ -354,7 +329,7 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Column(
                   children: [
-                    for (final (i, m) in p.matches.indexed) ...[
+                    for (final (i, m) in p.matches.take(MatchList.recentLimit).indexed) ...[
                       if (i > 0) const Divider(height: 1, indent: 18, endIndent: 18, color: AppColors.border),
                       _MatchRow(match: m, onTap: () => _openMatch(m)),
                     ],
@@ -400,11 +375,12 @@ class _Header extends StatelessWidget {
             const SizedBox(height: 14),
           ],
           FactGrid(columns: 2, [
-            Fact(
-              'FACEIT',
-              level == null ? '—' : 'Level $level${p.faceitElo == null ? '' : ' · ${_number.format(p.faceitElo)}'}',
-              color: level == null ? AppColors.text : faceitLevelColor(level),
-            ),
+            if (p.source == Cs2Source.faceit)
+              Fact(
+                'FACEIT',
+                level == null ? '—' : 'Level $level${p.faceitElo == null ? '' : ' · ${_number.format(p.faceitElo)}'}',
+                color: level == null ? AppColors.text : faceitLevelColor(level),
+              ),
             if (p.source == Cs2Source.leetify) Fact('Wingman', skillGroup(p.wingman) ?? '—'),
             if (p.winrate != null) Fact('Win rate', '${(p.winrate! * 100).round()}%'),
             if (p.totalMatches != null) Fact('Matches', _number.format(p.totalMatches)),
@@ -624,7 +600,7 @@ class Cs2LinkPrompt extends StatelessWidget {
           Text('SEE YOUR CS2 RANK', style: AppText.display(22)),
           const SizedBox(height: 8),
           const Text(
-            'Link your Steam profile (Premier, through Leetify) or your FACEIT nickname to see your rating, '
+            'Link your Steam profile (Premier) or your FACEIT nickname to see your rating, '
             "Elo and recent matches here. CS2 is looked up live each time, so there's no history or widgets.",
             style: TextStyle(color: AppColors.textDim, height: 1.4),
           ),
@@ -736,8 +712,8 @@ class _LinkCs2PageState extends State<LinkCs2Page> {
   }
 }
 
-/// The matches that headline a profile: Premier (Leetify with a CS Rating) or FACEIT.
-String _headlineKind(Cs2Profile p) => p.source == Cs2Source.leetify && p.premier != null ? 'premier' : 'faceit';
+/// The matches that headline a profile: Premier or FACEIT, by source.
+String _headlineKind(Cs2Profile p) => p.source == Cs2Source.leetify ? 'premier' : 'faceit';
 
 /// Today from the recent matches: games, wins and losses, and how far the headline rating moved
 /// (its rating after today's last match minus after the last match before today).
@@ -797,18 +773,14 @@ class Cs2Dashboard extends StatelessWidget {
           Cs2SessionsCard(profile: p, player: state.cs2Link?.name ?? p.name),
         ],
         if (leetify && (p.aim != null || p.positioning != null || p.utility != null)) ...[
-          const SectionTitle('Leetify ratings'),
+          const SectionTitle('Ratings'),
           Cs2RatingsCard(profile: p),
         ],
-        SectionTitle(p.matches.isEmpty ? 'Recent Matches' : 'Recent Matches · ${p.matches.length}'),
+        SectionTitle(MatchList.title(p.matches.length)),
         Cs2MatchList(profile: p),
         if (maps.isNotEmpty) ...[
           const SectionTitle('By Map'),
           Cs2MapCard(maps: maps),
-        ],
-        if (p.competitive.isNotEmpty) ...[
-          const SectionTitle('Competitive'),
-          Cs2CompetitiveCard(profile: p),
         ],
         const SizedBox(height: 16),
         _ViewOn(source: p.source, url: p.url),
@@ -831,11 +803,12 @@ class Cs2PlayerCard extends StatelessWidget {
     final p = profile;
     final premier = _headlineKind(p) == 'premier';
     final value = premier ? p.premier : p.faceitElo;
-    final color = premier ? premierColor(p.premier!) : (p.faceitLevel == null ? AppColors.text : faceitLevelColor(p.faceitLevel!));
+    final color = premier
+        ? (p.premier == null ? AppColors.text : premierColor(p.premier!))
+        : (p.faceitLevel == null ? AppColors.text : faceitLevelColor(p.faceitLevel!));
     final today = cs2Today(p, now: now);
     final tags = [
-      if (premier && p.faceitLevel != null) 'FACEIT level ${p.faceitLevel}${p.faceitElo == null ? '' : ' · ${_number.format(p.faceitElo)} Elo'}',
-      if (skillGroup(p.wingman) case final w?) 'Wingman $w',
+      if (premier && skillGroup(p.wingman) != null) 'Wingman ${skillGroup(p.wingman)}',
       ?p.region,
       if (p.totalMatches != null) '${_number.format(p.totalMatches)} matches',
     ];
@@ -959,7 +932,9 @@ class Cs2MatchList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = profile;
-    if (p.matches.isEmpty) {
+    // The last 20, like the games' Recent Matches (sessions and By Map use them all).
+    final matches = p.matches.take(MatchList.recentLimit).toList();
+    if (matches.isEmpty) {
       return const TrackerCard(child: Text('No recent matches.', style: TextStyle(color: AppColors.textDim)));
     }
     void open(Cs2Match m) => Navigator.of(context).push(MaterialPageRoute(
@@ -968,14 +943,14 @@ class Cs2MatchList extends StatelessWidget {
     return TrackerCard(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: SizedBox(
-        height: _rowHeight * (p.matches.length < 5 ? p.matches.length : 5),
+        height: _rowHeight * (matches.length < 5 ? matches.length : 5),
         child: Scrollbar(
           child: ListView.separated(
             padding: EdgeInsets.zero,
             physics: const ClampingScrollPhysics(),
-            itemCount: p.matches.length,
+            itemCount: matches.length,
             separatorBuilder: (_, _) => const Divider(height: 1, indent: 18, endIndent: 18, color: AppColors.border),
-            itemBuilder: (context, i) => SizedBox(height: _rowHeight - 1, child: _MatchRow(match: p.matches[i], onTap: () => open(p.matches[i]))),
+            itemBuilder: (context, i) => SizedBox(height: _rowHeight - 1, child: _MatchRow(match: matches[i], onTap: () => open(matches[i]))),
           ),
         ),
       ),
@@ -1042,32 +1017,6 @@ class Cs2MapCard extends StatelessWidget {
   }
 }
 
-/// Competitive skill group per map.
-class Cs2CompetitiveCard extends StatelessWidget {
-  const Cs2CompetitiveCard({super.key, required this.profile});
-
-  final Cs2Profile profile;
-
-  @override
-  Widget build(BuildContext context) {
-    return TrackerCard(
-      child: Column(
-        children: [
-          for (final (i, c) in profile.competitive.indexed) ...[
-            if (i > 0) const Divider(height: 18, color: AppColors.border),
-            Row(
-              children: [
-                Expanded(child: Text(c.map.toUpperCase(), style: AppText.display(14))),
-                Text(skillGroup(c.rank) ?? '${c.rank}', style: AppText.label(size: 11, color: AppColors.text)),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 /// The rows for you vs another CS2 profile from the same source.
 List<CompareRow> cs2CompareRows(Cs2Profile me, Cs2Profile them) {
   String n(num? v) => v == null ? '—' : _number.format(v);
@@ -1078,8 +1027,10 @@ List<CompareRow> cs2CompareRows(Cs2Profile me, Cs2Profile them) {
   final leetify = me.source == Cs2Source.leetify;
   return [
     if (leetify) CompareRow('CS Rating', n(me.premier), n(them.premier), mine: me.premier, theirs: them.premier),
-    CompareRow('FACEIT Elo', n(me.faceitElo), n(them.faceitElo), mine: me.faceitElo, theirs: them.faceitElo),
-    CompareRow('FACEIT level', n(me.faceitLevel), n(them.faceitLevel), mine: me.faceitLevel, theirs: them.faceitLevel),
+    if (!leetify) ...[
+      CompareRow('FACEIT Elo', n(me.faceitElo), n(them.faceitElo), mine: me.faceitElo, theirs: them.faceitElo),
+      CompareRow('FACEIT level', n(me.faceitLevel), n(them.faceitLevel), mine: me.faceitLevel, theirs: them.faceitLevel),
+    ],
     if (leetify) ...[
       CompareRow('Wingman', skillGroup(me.wingman) ?? '—', skillGroup(them.wingman) ?? '—', mine: me.wingman, theirs: them.wingman),
       CompareRow('Aim', r(me.aim), r(them.aim), mine: me.aim, theirs: them.aim),

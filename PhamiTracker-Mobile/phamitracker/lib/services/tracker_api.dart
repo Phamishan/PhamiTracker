@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/account.dart';
 import '../models/game.dart';
+import '../models/leaderboard.dart';
 import '../models/match_detail.dart';
 import '../models/player_query.dart';
 import '../models/cs2.dart';
@@ -124,6 +125,17 @@ class TrackerApi {
     return [for (final m in (json['matches'] as List? ?? const [])) MatchEntry.fromJson(m as Map<String, dynamic>)];
   }
 
+  /// You ([me]) and your favourites in [game], ranked by points this week or this split/act.
+  Future<List<LeaderboardRow>> leaderboard(Game game, {required String range, String? me, required List<PlayerQuery> players}) async {
+    final json = await _send('POST', '/v1/leaderboard', body: {
+      'game': game.id,
+      'range': range,
+      'me': ?me,
+      'players': [for (final q in players) q.toJson()],
+    });
+    return [for (final r in (json['rows'] as List? ?? const [])) LeaderboardRow.fromJson(game, r as Map<String, dynamic>)];
+  }
+
   /// A CS2 player from Leetify (Steam link / ID) or FACEIT (nickname), looked up live.
   Future<Cs2Profile> cs2Profile(Cs2Source source, String query) async =>
       Cs2Profile.fromJson(await _send('GET', '/v1/cs2/${source.id}', query: {'q': query}));
@@ -177,25 +189,41 @@ class TrackerApi {
 
   /// Notifications about these favourites, and about reaching these goals, go to this phone
   /// (replaces its previous lists). [goals] are {playerId, label, targetScore}.
-  Future<void> registerNotifications(
+  Future<List<PlayerQuery>> registerNotifications(
     String token, {
     required bool sandbox,
     required List<PlayerQuery> follows,
     List<Map<String, Object>> goals = const [],
     List<Map<String, Object>> accounts = const [],
-  }) =>
-      _send('POST', '/v1/notifications', body: {
+  }) async {
+    final json = await _send('POST', '/v1/notifications', body: {
         'token': token,
         'sandbox': sandbox,
         'follows': [for (final q in follows) q.toJson()],
         'goals': goals,
         // Your own linked accounts: for "your Wrapped is ready" in a split's last week.
         'accounts': accounts,
-      });
+    });
+    // Favourites the worker couldn't look up (renamed, wrong platform, ...).
+    return [
+      for (final m in (json['missing'] as List? ?? const []))
+        if (m is Map<String, dynamic>)
+          try_(() => PlayerQuery.fromJson(m)),
+    ].nonNulls.toList();
+  }
 
   Future<void> unregisterNotifications(String token) => _send('DELETE', '/v1/notifications/$token');
 
   Future<void> unlink(String playerId) => _send('DELETE', '/v1/players/$playerId');
 
   Future<MapRotation> apexMaps() async => MapRotation.fromJson(await _send('GET', '/v1/apex/maps'));
+}
+
+/// [f]'s result, or null if it throws (for parsing lists where one bad item shouldn't fail all).
+T? try_<T>(T Function() f) {
+  try {
+    return f();
+  } catch (_) {
+    return null;
+  }
 }

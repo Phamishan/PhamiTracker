@@ -210,4 +210,16 @@ void main() {
     expect(session['wins'], 2);
     expect(session['series'], [18, 3, 24]);
   });
+
+  test('widgets get the split / act end for every game (the Rank Goal countdown)', () {
+    final end = DateTime(2027, 1, 6, 1);
+    final s = PlayerSummary.fromJson({
+      ..._summary(),
+      'split': {'kind': 'act', 'name': 'V26 · Act VI', 'start': 0, 'end': end.millisecondsSinceEpoch, 'games': 12},
+    });
+    expect(WidgetBridge.snapshotJson(s)!['period'], {'kind': 'act', 'end': end.millisecondsSinceEpoch});
+    // No known end (the last 90 days): no countdown.
+    final recent = PlayerSummary.fromJson({..._summary(), 'split': {'kind': 'recent', 'name': 'Last 90 days', 'games': 3}});
+    expect(WidgetBridge.snapshotJson(recent)!.containsKey('period'), isFalse);
+  });
 }

@@ -167,9 +167,11 @@ class ComparePage extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            game == Game.apex
-                ? 'Last-10 numbers need recorded games, which a searched Apex player only has once they play after your first search.'
-                : 'K/D and the rest are from each player\'s recent ranked games.',
+            // VALORANT has match history to fill this in; Apex and LOL only have games recorded
+            // since tracking started.
+            game == Game.valorant
+                ? 'K/D and the rest are from each player\'s recent ranked games.'
+                : 'Last-10 numbers need recorded games: a searched player has them once they play after your first search.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: AppColors.textFaint, fontSize: 12, height: 1.4),
           ),

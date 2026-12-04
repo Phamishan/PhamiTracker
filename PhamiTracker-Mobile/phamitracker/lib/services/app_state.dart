@@ -246,11 +246,21 @@ class AppState extends ChangeNotifier {
   }
 
   /// Sends the current favourites to the worker (call after they change).
+  /// Favourites the worker couldn't find (shown in Settings).
+  List<PlayerQuery> missingFavorites = const [];
+
+  /// A failed sync waiting to be retried (after 30 s, 2 min, then 10 min, and on every app resume).
+  bool _syncPending = false;
+  int _syncAttempts = 0;
+  Timer? _syncRetry;
+  static const _syncBackoff = [Duration(seconds: 30), Duration(minutes: 2), Duration(minutes: 10)];
+
   Future<void> _syncNotifications() async {
     final token = _pushToken;
     if (!notificationsEnabled || token == null) return;
+    _syncRetry?.cancel();
     try {
-      await api.registerNotifications(
+      missingFavorites = await api.registerNotifications(
         token,
         sandbox: !kReleaseMode,
         follows: favorites,
@@ -263,8 +273,15 @@ class AppState extends ChangeNotifier {
           for (final MapEntry(key: game, value: account) in accounts.entries) {'game': game.id, 'playerId': account.playerId},
         ],
       );
+      _syncPending = false;
+      _syncAttempts = 0;
+      notifyListeners();
     } on TrackerApiException {
-      // Offline or the worker is down: the next change or launch tries again.
+      // Offline or the worker is down: try again shortly, and whenever the app comes back.
+      _syncPending = true;
+      final wait = _syncBackoff[_syncAttempts.clamp(0, _syncBackoff.length - 1)];
+      _syncAttempts++;
+      _syncRetry = Timer(wait, () => unawaited(_syncNotifications()));
     }
   }
 
@@ -347,6 +364,8 @@ class AppState extends ChangeNotifier {
   /// Starts the live refresh loop (call while the app is in the foreground).
   void startLive() {
     _timer?.cancel();
+    // Favourites that didn't reach the worker last time: try again now the app is back.
+    if (_syncPending) unawaited(_syncNotifications());
     refresh();
     _timer = Timer.periodic(liveInterval, (_) => refresh());
   }

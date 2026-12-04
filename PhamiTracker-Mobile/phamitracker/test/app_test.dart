@@ -170,7 +170,7 @@ void main() {
     expect(find.text('7D'), findsOneWidget);
     expect(find.text('Recent Matches · 2'), findsOneWidget);
 
-    await tester.tap(find.text('VALORANT'));
+    await tester.tap(find.byTooltip('VALORANT'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('TRACK YOUR VALORANT RANK'), findsOneWidget);

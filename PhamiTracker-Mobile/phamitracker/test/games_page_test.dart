@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phamitracker/models/game.dart';
+import 'package:phamitracker/models/insights.dart';
 import 'package:phamitracker/models/ranks.dart';
 import 'package:phamitracker/models/summary.dart';
 import 'package:phamitracker/pages/games_page.dart';
@@ -54,8 +55,10 @@ void main() {
       MatchEntry(time: DateTime(2026, 11, 20, 20), delta: 90, scoreAfter: 7790, isAdjustment: false, map: 'Olympus'),
       MatchEntry(time: DateTime(2026, 11, 20, 19), delta: 20, scoreAfter: 7700, isAdjustment: false, map: 'Olympus'),
     ])));
-    expect(find.text('RANK UP · GOLD I'), findsOneWidget);
-    expect(find.textContaining('RANK DOWN'), findsNothing);
+    expect(find.textContaining('▲ GOLD I'), findsOneWidget);
+    expect(find.textContaining('▼'), findsNothing);
+    expect(matchDateShort(DateTime(2026, 10, 20, 15, 14), now: DateTime(2026, 12, 4)), '20 Oct, 15:14');
+    expect(matchDateShort(DateTime(2025, 10, 20, 15, 14), now: DateTime(2026, 12, 4)), '20 Oct 2025, 15:14');
   });
 
   test('no next rank at the top', () {
@@ -109,5 +112,22 @@ void main() {
     expect(find.text('1.25'), findsOneWidget); // K/D 50/40
     expect(find.text('JETT · ASCENT'), findsNWidgets(2));
     expect(find.text('SOVA · ASCENT'), findsOneWidget);
+  });
+
+  testWidgets('Recent Matches lists the last 20; sessions still use every game', (tester) async {
+    final matches = [
+      for (var i = 0; i < 30; i++)
+        MatchEntry(time: DateTime(2026, 12, 4, 20).subtract(Duration(minutes: 20 * i)), delta: 10, scoreAfter: 1000, isAdjustment: false, map: 'Map $i'),
+    ];
+    expect(MatchList.title(30), 'Recent Matches · 20');
+    expect(MatchList.title(7), 'Recent Matches · 7');
+    expect(MatchList.title(0), 'Recent Matches');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: MatchList(game: Game.apex, matches: matches)))));
+    await tester.drag(find.byType(ListView), const Offset(0, -5000));
+    await tester.pumpAndSettle();
+    expect(find.text('MAP 19'), findsOneWidget);
+    expect(find.text('MAP 20'), findsNothing);
+    // 20 minutes apart: one session of all 30 games.
+    expect(Session.latest(matches)!.matches.length, 30);
   });
 }

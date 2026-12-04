@@ -1,8 +1,10 @@
 import 'package:flutter/painting.dart';
 
 /// Where a CS2 profile comes from. Both are looked up live; nothing is stored (Leetify's rules).
+/// "Premier" is the Leetify source (the id stays `leetify`, which saved links use); its data
+/// still carries Leetify's badge and "View on Leetify" links.
 enum Cs2Source {
-  leetify('Leetify', 'Steam profile link or Steam ID'),
+  leetify('Premier', 'Steam profile link or Steam ID'),
   faceit('FACEIT', 'FACEIT nickname');
 
   const Cs2Source(this.label, this.hint);
@@ -56,7 +58,6 @@ class Cs2Profile {
     this.aim,
     this.positioning,
     this.utility,
-    this.competitive = const [],
     this.matches = const [],
   });
 
@@ -88,8 +89,6 @@ class Cs2Profile {
   final double? positioning;
   final double? utility;
 
-  /// Competitive skill group per map.
-  final List<({String map, int rank})> competitive;
   final List<Cs2Match> matches;
 
   factory Cs2Profile.fromJson(Map<String, dynamic> json) {
@@ -112,11 +111,13 @@ class Cs2Profile {
       aim: _double(ratings?['aim']),
       positioning: _double(ratings?['positioning']),
       utility: _double(ratings?['utility']),
-      competitive: [
-        for (final c in (json['competitive'] as List? ?? const []))
-          if (c is Map && c['map'] != null && _int(c['rank']) != null) (map: c['map'] as String, rank: _int(c['rank'])!),
+      matches: [
+        for (final m in (json['matches'] as List? ?? const []))
+          if (Cs2Match.fromJson(m as Map<String, dynamic>) case final match
+              // Premier profiles: Premier matches only (the worker filters too; older caches may not).
+              when json['source'] == 'faceit' || match.kind == 'premier')
+            match,
       ],
-      matches: [for (final m in (json['matches'] as List? ?? const [])) Cs2Match.fromJson(m as Map<String, dynamic>)],
     );
   }
 }

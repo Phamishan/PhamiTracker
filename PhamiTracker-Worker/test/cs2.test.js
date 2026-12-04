@@ -32,9 +32,12 @@ const leetifyProfile = {
   id: "b1c2d3e4-0000-1111-2222-333344445555",
   ranks: { leetify: 2.31, premier: 15230, faceit: 7, faceit_elo: 1534, wingman: 12, renown: 3, competitive: [{ map_name: "de_mirage", rank: 15 }] },
   rating: { aim: 78.4, positioning: 61.2, utility: 55, clutch: 0.12, opening: 0.03, ct_leetify: 0.01, t_leetify: 0.02 },
+  // As Leetify sends them: Premier is "matchmaking" with rank type 11 (12 Competitive, 7 Wingman).
   recent_matches: [
-    { id: "m-2", finished_at: "2026-11-30T20:10:00Z", data_source: "matchmaking", outcome: "win", rank: 15230, rank_type: "premier", map_name: "de_ancient", score: [13, 9] },
-    { id: "m-1", finished_at: "2026-11-30T19:20:00Z", data_source: "faceit", outcome: "loss", rank: 1534, rank_type: "faceit", map_name: "de_nuke", score: [10, 13] },
+    { id: "m-3", finished_at: "2026-11-30T21:00:00Z", data_source: "matchmaking", outcome: "win", rank: 0, rank_type: 12, map_name: "de_cbble", score: [13, 3] },
+    { id: "m-2", finished_at: "2026-11-30T20:10:00Z", data_source: "matchmaking", outcome: "win", rank: 15230, rank_type: 11, map_name: "de_ancient", score: [13, 9] },
+    { id: "m-1", finished_at: "2026-11-30T19:20:00Z", data_source: "faceit", outcome: "loss", rank: 0, rank_type: null, map_name: "de_nuke", score: [10, 13] },
+    { id: "m-0", finished_at: "2026-11-29T19:20:00Z", data_source: "hltv", outcome: "loss", rank: 0, rank_type: null, map_name: "de_nuke", score: [10, 13] },
   ],
 };
 
@@ -57,13 +60,23 @@ test("map names", () => {
   assert.equal(mapName(null), null);
 });
 
-test("Leetify profile: ranks and ratings as given, matches with their rank after", () => {
+test("Premier profile (Leetify): CS Rating, Wingman and ratings; only Premier matches; nothing FACEIT", () => {
   const p = normalizeLeetifyProfile(leetifyProfile);
-  assert.deepEqual([p.premier, p.faceitLevel, p.faceitElo, p.wingman], [15230, 7, 1534, 12]);
+  assert.deepEqual([p.premier, p.wingman], [15230, 12]);
   assert.equal(p.ratings.aim, 78.4); // unchanged, per Leetify's guidelines
-  assert.deepEqual(p.competitive, [{ map: "Mirage", rank: 15 }]);
   assert.equal(p.url, `https://leetify.com/app/profile/${ID}`);
-  assert.deepEqual(p.matches.map((m) => [m.kind, m.map, m.outcome, m.rank]), [["premier", "Ancient", "win", 15230], ["faceit", "Nuke", "loss", 1534]]);
+  // Competitive (12), FACEIT and HLTV matches are left out.
+  assert.deepEqual(p.matches.map((m) => [m.id, m.kind, m.map, m.outcome, m.rank]), [["m-2", "premier", "Ancient", "win", 15230]]);
+  for (const field of ["faceitLevel", "faceitElo", "competitive"]) assert.equal(field in p, false, field);
+});
+
+test("match types from Valve's rank types", async () => {
+  const { kindOf } = await import("../src/cs2.js");
+  assert.equal(kindOf(11, "matchmaking"), "premier");
+  assert.equal(kindOf(12, "matchmaking"), "competitive");
+  assert.equal(kindOf(7, "matchmaking"), "wingman");
+  assert.equal(kindOf(null, "faceit"), "faceit");
+  assert.equal(kindOf(null, "hltv"), "hltv");
 });
 
 test("Leetify route: resolves the input, cached briefly, friendly errors", async (t) => {
@@ -122,14 +135,12 @@ test("FACEIT route needs the key, and says so", async () => {
   assert.equal(res.status, 502);
 });
 
-test("Leetify: pro matches and unranked maps have no rank", () => {
+test("Premier profile with only pro matches: no matches listed", () => {
   const p = normalizeLeetifyProfile({
     ...leetifyProfile,
-    ranks: { ...leetifyProfile.ranks, competitive: [{ map_name: "cs_italy", rank: 0 }, { map_name: "de_cache", rank: 16 }] },
     recent_matches: [{ id: "h", finished_at: "2026-11-25T13:10:14Z", data_source: "hltv", outcome: "loss", rank: 0, rank_type: null, map_name: "de_nuke", score: [10, 13] }],
   });
-  assert.deepEqual(p.competitive, [{ map: "Cache", rank: 16 }]);
-  assert.deepEqual([p.matches[0].kind, p.matches[0].rank], ["hltv", null]);
+  assert.deepEqual(p.matches, []);
 });
 
 test("FACEIT: the player's score first, whatever the team order", async () => {

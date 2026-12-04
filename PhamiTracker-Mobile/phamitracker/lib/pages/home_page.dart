@@ -22,6 +22,7 @@ import '../widgets/stat_tiles.dart';
 import 'games_page.dart';
 import 'cs2_page.dart';
 import 'goal_sheet.dart';
+import 'leaderboard_page.dart';
 import 'wrapped_page.dart';
 import 'link_account_page.dart';
 import 'match_page.dart';
@@ -117,6 +118,7 @@ class _HomePageState extends State<HomePage> {
                           onCs2: state.selectCs2,
                           cs2Selected: state.cs2Tab,
                           cs2Linked: state.cs2Link != null,
+                          linkedFirst: true,
                         ),
                         const SizedBox(height: 18),
                         AnimatedSwitcher(
@@ -214,7 +216,7 @@ class _Dashboard extends StatelessWidget {
           SessionsCard(game: game, sessions: sessions, player: account.displayName),
         ],
         SectionTitle(
-          summary == null || summary.matches.isEmpty ? 'Recent Matches' : 'Recent Matches · ${summary.matches.length}',
+          MatchList.title(summary?.matches.length ?? 0),
           trailing: state.isLoading(game)
               ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: game.glow))
               : null,
@@ -346,6 +348,12 @@ class _Header extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
+        _RoundButton(
+          icon: Icons.emoji_events_rounded,
+          tooltip: 'Leaderboard',
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LeaderboardPage(initialGame: game))),
+        ),
+        const SizedBox(width: 8),
         _RoundButton(
           icon: Icons.search_rounded,
           tooltip: 'Search player',
