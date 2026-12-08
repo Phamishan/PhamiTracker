@@ -85,8 +85,10 @@ extension GameRules on Game {
 
   /// Real wins and losses. Apex only has RP going up or down, so a gain counts as a "win".
   bool get hasWins => this != Game.apex;
-  String get winWord => hasWins ? 'wins' : 'gains';
-  String get lossWord => hasWins ? 'losses' : 'drops';
+
+  /// Apex too: a game where RP went up is a win, down (or no change) a loss.
+  String get winWord => 'wins';
+  String get lossWord => 'losses';
 
   /// Legend / Agent / Champion.
   String get characterNoun => switch (this) { Game.apex => 'Legend', Game.valorant => 'Agent', Game.lol => 'Champion' };

@@ -136,9 +136,9 @@ class TrackerApi {
     return [for (final r in (json['rows'] as List? ?? const [])) LeaderboardRow.fromJson(game, r as Map<String, dynamic>)];
   }
 
-  /// A CS2 player from Leetify (Steam link / ID) or FACEIT (nickname), looked up live.
-  Future<Cs2Profile> cs2Profile(Cs2Source source, String query) async =>
-      Cs2Profile.fromJson(await _send('GET', '/v1/cs2/${source.id}', query: {'q': query}));
+  /// One CS2 player, Premier and FACEIT together, from a Steam link / ID or a FACEIT nickname.
+  Future<Cs2Player> cs2Player(String query) async =>
+      Cs2Player.fromJson(await _send('GET', '/v1/cs2/player', query: {'q': query}));
 
   /// A CS2 match's scoreboard.
   Future<Cs2Scoreboard> cs2Match(Cs2Source source, String matchId) async =>

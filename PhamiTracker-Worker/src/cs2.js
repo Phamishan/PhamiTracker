@@ -180,6 +180,23 @@ export async function fetchFaceitProfile(env, input) {
       if (!exact) throw new ApiError("Couldn't find that FACEIT player. Check the nickname.", { status: 404, retryable: false });
       return getJson(`${FACEIT}/players/${exact.player_id}`, headers, "FACEIT");
     });
+  return faceitProfileOf(env, player);
+}
+
+/** The FACEIT profile for a Steam account (their CS2 game id), or null if they aren't on FACEIT. */
+export async function fetchFaceitProfileBySteam(env, steam64) {
+  const headers = faceitHeaders(env);
+  const player = await getJson(`${FACEIT}/players?game=cs2&game_player_id=${encodeURIComponent(steam64)}`, headers, "FACEIT")
+    .catch((err) => {
+      if (err.status === 404) return null;
+      throw err;
+    });
+  return player ? faceitProfileOf(env, player) : null;
+}
+
+/** A FACEIT player -> profile, with their recent history and per-match stats. */
+async function faceitProfileOf(env, player) {
+  const headers = faceitHeaders(env);
   const id = player.player_id;
   const [history, stats] = await Promise.all([
     getJson(`${FACEIT}/players/${id}/history?game=cs2&limit=20`, headers, "FACEIT").catch(() => null),

@@ -165,3 +165,54 @@ test("FACEIT: a nickname in the wrong case is found through search", async (t) =
   assert.deepEqual([res.body.name, res.body.faceitElo], ["donk666", 5299]);
   assert.ok(asked.includes("/data/v4/search/players"));
 });
+
+test("one CS2 player: a Steam link finds Premier and FACEIT, a nickname finds both too", async (t) => {
+  const asked = [];
+  const faceitPlayer = { player_id: "pid-p", nickname: "PH4M1", steam_id_64: ID, games: { cs2: { faceit_elo: 2110, skill_level: 10, game_player_id: ID } } };
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const u = new URL(url);
+    asked.push(`${u.host}${u.pathname}?${u.searchParams}`);
+    if (u.host.includes("leetify")) return Response.json(leetifyProfile);
+    if (u.pathname === "/data/v4/players" && u.searchParams.get("game_player_id") === ID) return Response.json(faceitPlayer);
+    if (u.pathname === "/data/v4/players" && u.searchParams.get("nickname") === "PH4M1") return Response.json(faceitPlayer);
+    if (u.pathname === "/data/v4/players") return Response.json({ message: "not found" }, { status: 404 });
+    return Response.json({ items: [] });
+  });
+  const env = { DB: emptyDb(), LEETIFY_API_KEY: "lk", FACEIT_API_KEY: "fk" };
+
+  const bySteam = await call(`/v1/cs2/player?q=${encodeURIComponent(`https://steamcommunity.com/profiles/${ID}`)}`, env);
+  assert.equal(bySteam.status, 200);
+  assert.equal(bySteam.body.premier.premier, 15230);
+  assert.deepEqual([bySteam.body.faceit.name, bySteam.body.faceit.faceitElo], ["PH4M1", 2110]);
+  assert.ok(asked.some((a) => a.includes(`game_player_id=${ID}`)));
+
+  const byNick = await call("/v1/cs2/player?q=PH4M1", { ...env, DB: emptyDb() });
+  assert.equal(byNick.status, 200);
+  assert.equal(byNick.body.faceit.faceitLevel, 10);
+  assert.equal(byNick.body.premier.premier, 15230); // through the Steam account FACEIT has
+});
+
+test("one CS2 player: only one side, or neither", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const u = new URL(url);
+    if (u.host.includes("leetify")) return Response.json({ message: "not found" }, { status: 404 });
+    if (u.host.includes("steamcommunity")) return new Response("<profile><error>The specified profile could not be found.</error></profile>");
+    if (u.pathname === "/data/v4/players" && u.searchParams.get("nickname") === "solo") {
+      return Response.json({ player_id: "pid-s", nickname: "solo", games: { cs2: { faceit_elo: 900, skill_level: 3 } } });
+    }
+    if (u.pathname.startsWith("/data/v4/players") && !u.pathname.includes("pid-s")) return Response.json({ message: "not found" }, { status: 404 });
+    return Response.json({ items: [] });
+  });
+  const env = { DB: emptyDb(), LEETIFY_API_KEY: "lk", FACEIT_API_KEY: "fk" };
+  // FACEIT only (no Steam account on FACEIT, so no Leetify): still a player.
+  const faceitOnly = await call("/v1/cs2/player?q=solo", env);
+  assert.equal(faceitOnly.status, 200);
+  assert.equal(faceitOnly.body.premier, null);
+  assert.equal(faceitOnly.body.faceit.faceitLevel, 3);
+  // Nowhere: a friendly 404.
+  const nobody = await call("/v1/cs2/player?q=nobodyatall", { ...env, DB: emptyDb() });
+  assert.equal(nobody.status, 404);
+  assert.match(nobody.body.error, /Leetify or FACEIT/);
+  const empty = await call("/v1/cs2/player?q=", { ...env, DB: emptyDb() });
+  assert.equal(empty.status, 400);
+});

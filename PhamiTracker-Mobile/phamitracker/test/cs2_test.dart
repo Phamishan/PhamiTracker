@@ -37,6 +37,20 @@ final _leetify = {
   ],
 };
 
+final _faceit = {
+  'source': 'faceit',
+  'id': 'pid-p',
+  'steam64': _steam,
+  'name': 'PH4M1',
+  'url': 'https://www.faceit.com/en/players/PH4M1',
+  'region': 'EU',
+  'faceitLevel': 10,
+  'faceitElo': 2110,
+  'matches': [
+    {'id': 'f-1', 'finishedAt': DateTime(2026, 11, 29, 20).millisecondsSinceEpoch, 'kind': 'faceit', 'map': 'Mirage', 'outcome': 'win', 'score': [13, 3], 'kills': 20, 'deaths': 10, 'assists': 5},
+  ],
+};
+
 final _board = {
   'source': 'leetify',
   'map': 'Ancient',
@@ -58,6 +72,12 @@ Future<AppState> _state(List<Uri> asked) async {
       const TrackerConfig(baseUrl: 'https://t.test', appKey: 'k'),
       client: MockClient((r) async {
         asked.add(r.url);
+        if (r.url.path == '/v1/cs2/player') {
+          final q = r.url.queryParameters['q'];
+          if (q == 'nobody') return http.Response('{"error":"Couldn\'t find that player on Leetify or FACEIT. Check the link or nickname."}', 404);
+          if (q == 'faceitonly') return http.Response(jsonEncode({'premier': null, 'faceit': _faceit}), 200);
+          return http.Response(jsonEncode({'premier': _leetify, 'faceit': _faceit}), 200);
+        }
         if (r.url.path == '/v1/cs2/leetify') return http.Response(jsonEncode(_leetify), 200);
         if (r.url.path == '/v1/cs2/leetify/matches/m-2') return http.Response(jsonEncode(_board), 200);
         if (r.url.path == '/v1/cs2/faceit') return http.Response('{"error":"FACEIT has no data for that player."}', 404);
@@ -78,11 +98,12 @@ void main() {
     expect(skillGroup(0), isNull);
   });
 
-  testWidgets('Leetify: Steam link -> Premier, ratings, matches, with attribution', (tester) async {
+  testWidgets('one search: a Steam link shows Premier and FACEIT on one page, with a toggle', (tester) async {
     final asked = <Uri>[];
     final state = await _state(asked);
     await tester.pumpWidget(AppScope(state: state, child: const MaterialApp(home: SearchPage(initialGame: Game.apex, initialCs2: true))));
     await tester.pump();
+    expect(find.text('Steam link, Steam ID or FACEIT nickname'), findsOneWidget); // one field, no source switch
     expect(find.byType(LeetifyAttribution), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'https://steamcommunity.com/profiles/$_steam');
     await tester.ensureVisible(find.byType(Cs2Button));
@@ -90,22 +111,23 @@ void main() {
     await tester.tap(find.byType(Cs2Button));
     await tester.pumpAndSettle();
 
+    expect(asked.last.path, '/v1/cs2/player');
     expect(asked.last.queryParameters['q'], 'https://steamcommunity.com/profiles/$_steam');
+    // Both ranks at the top.
     expect(find.text('15,230'), findsWidgets); // CS Rating (and the match's rating after)
-    // Premier profiles show nothing from FACEIT, and no per-map Competitive ranks.
+    expect(find.text('Level 10 · 2,110'), findsOneWidget);
+    expect(find.text('WINGMAN · MASTER GUARDIAN II'), findsOneWidget);
+    // Not Leetify's copy of the FACEIT level, nor per-map Competitive ranks.
     expect(find.textContaining('Level 7'), findsNothing);
-    expect(find.text('FACEIT'), findsNothing);
     expect(find.text('Competitive'), findsNothing);
-    expect(find.text('Master Guardian II'), findsOneWidget); // Wingman 12
+
+    // Premier first: ratings and Premier matches.
     await tester.scrollUntilVisible(find.text('78'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('78'), findsOneWidget); // Aim, as Leetify shows it
     await tester.scrollUntilVisible(find.text('13 – 9'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('13 – 9'), findsOneWidget);
-
+    expect(find.text('13 – 3'), findsNothing);
     await tester.scrollUntilVisible(find.text('View on Leetify'), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('View on Leetify'), findsOneWidget);
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
-    await tester.pumpAndSettle();
     expect(find.byType(LeetifyAttribution), findsWidgets);
 
     // A match: both teams, the player's own first.
@@ -115,23 +137,37 @@ void main() {
     expect(find.text('Your Team'), findsOneWidget);
     expect(find.text('24 / 15 / 4'), findsOneWidget);
     expect(find.text('DPR'), findsWidgets);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // FACEIT: its matches instead, and no Leetify ratings.
+    await tester.scrollUntilVisible(find.byType(SegmentToggle<Cs2Source>), -200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.descendant(of: find.byType(SegmentToggle<Cs2Source>), matching: find.text('FACEIT')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ratings'), findsNothing);
+    await tester.scrollUntilVisible(find.text('13 – 3'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('13 – 9'), findsNothing);
+    await tester.scrollUntilVisible(find.text('View on FACEIT'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('View on FACEIT'), findsOneWidget);
   });
 
-  testWidgets('FACEIT: switch source, friendly error when not found', (tester) async {
+  testWidgets('one search: a FACEIT-only player, and a friendly error when not found', (tester) async {
     final asked = <Uri>[];
     final state = await _state(asked);
     await tester.pumpWidget(AppScope(state: state, child: const MaterialApp(home: SearchPage(initialGame: Game.apex, initialCs2: true))));
-    await tester.tap(find.text('FACEIT'));
-    await tester.pump();
-    expect(find.text('FACEIT nickname'), findsOneWidget);
-    expect(find.byType(LeetifyAttribution), findsNothing);
     await tester.enterText(find.byType(TextField), 'nobody');
     await tester.ensureVisible(find.byType(Cs2Button));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Cs2Button));
     await tester.pumpAndSettle();
-    expect(asked.last.path, '/v1/cs2/faceit');
-    expect(find.text('FACEIT has no data for that player.'), findsOneWidget);
+    expect(find.text("Couldn't find that player on Leetify or FACEIT. Check the link or nickname."), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'faceitonly');
+    await tester.tap(find.byType(Cs2Button));
+    await tester.pumpAndSettle();
+    expect(find.text('Level 10 · 2,110'), findsOneWidget);
+    expect(find.byType(SegmentToggle<Cs2Source>), findsNothing); // one side: no toggle
+    expect(find.byType(LeetifyAttribution), findsNothing); // nothing from Leetify on the page
   });
 
   testWidgets('the home CS2 tab: link with a Steam link, then the dashboard', (tester) async {
@@ -160,6 +196,16 @@ void main() {
     await tester.scrollUntilVisible(find.text('View on Leetify'), 200, scrollable: find.byType(Scrollable).first);
     // At the bottom, and in the (shareable) session card.
     expect(find.byType(LeetifyAttribution), findsWidgets);
+
+    // Switch to FACEIT: its rank card, remembered.
+    await tester.scrollUntilVisible(find.byType(SegmentToggle<Cs2Source>), -200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.descendant(of: find.byType(SegmentToggle<Cs2Source>), matching: find.text('FACEIT')));
+    await tester.pumpAndSettle();
+    expect(state.cs2View, Cs2Source.faceit);
+    expect((await SharedPreferences.getInstance()).getString('cs2.view'), 'faceit');
+    await tester.scrollUntilVisible(find.text('FACEIT ELO'), -200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('FACEIT ELO'), findsOneWidget);
+    expect(find.text('Ratings'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -194,7 +240,7 @@ void main() {
   test('only the CS2 link is saved, not Leetify data', () async {
     final asked = <Uri>[];
     final state = await _state(asked);
-    await state.linkCs2(Cs2Source.leetify, _steam);
+    await state.linkCs2(_steam);
     final prefs = await SharedPreferences.getInstance();
     expect(jsonDecode(prefs.getString('cs2.link')!), {'source': 'leetify', 'query': _steam, 'name': 'Phami'});
     expect(prefs.getKeys().where((k) => k.startsWith('cs2')), {'cs2.link'});

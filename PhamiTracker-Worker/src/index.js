@@ -23,6 +23,7 @@
 //   GET    /v1/premier                 a VALORANT Premier team and its league matches  ?name=&tag=
 //   POST   /v1/leaderboard             you and your favourites ranked by points this week / split
 //   GET    /v1/lol/matches/:id         full scoreboard for one LOL (League of Legends) match  ?server=
+//   GET    /v1/cs2/player              one CS2 player, Premier (Leetify) and FACEIT together  ?q=<Steam link/ID or FACEIT nickname>
 //   GET    /v1/cs2/leetify             a CS2 player from Leetify (Premier, FACEIT, ratings)  ?q=<Steam link/ID>
 //   GET    /v1/cs2/leetify/matches/:id one Leetify match's scoreboard
 //   GET    /v1/cs2/faceit              a CS2 player from FACEIT (Elo, level, matches)  ?q=<nickname>
@@ -55,7 +56,14 @@ import { claimPoll, getApexMaps, getApexPredator, pollDue, pollPlayer, rankLabel
 import { fetchPremierTeam } from "./premier.js";
 import { notifyWrapped } from "./wrapped.js";
 import { LOL_QUEUES, LOL_SERVERS, fetchLolMatchRaw, fetchLolPlayer, normalizeLolMatch } from "./lol.js";
-import { fetchFaceitMatch, fetchFaceitProfile, fetchLeetifyMatch, fetchLeetifyProfile, resolveSteam } from "./cs2.js";
+import {
+  fetchFaceitMatch,
+  fetchFaceitProfile,
+  fetchFaceitProfileBySteam,
+  fetchLeetifyMatch,
+  fetchLeetifyProfile,
+  resolveSteam,
+} from "./cs2.js";
 import { getApexSeason } from "./seasons.js";
 import { characterStats, hasTag, latestSession, mapStats, periodStats, summarize } from "./stats.js";
 
@@ -552,10 +560,64 @@ async function cachedJson(env, key, ttl, load) {
   return value;
 }
 
+/**
+ * One CS2 player from whatever was typed: a Steam link / ID (-> Leetify, and FACEIT by that
+ * Steam account) or a FACEIT nickname (-> FACEIT, and Leetify by the Steam account FACEIT has).
+ * Either side may be missing; it's only an error when neither is found.
+ */
+async function cs2Player(env, input) {
+  const q = String(input ?? "").trim();
+  if (!q) throw new ApiError("Enter a Steam link, Steam ID or FACEIT nickname.", { status: 400, retryable: false });
+  const failures = [];
+  // A side that isn't there is null; a side that couldn't be reached is null too, noted in failures.
+  const soft = (name) => (err) => {
+    if (!(err instanceof ApiError)) throw err;
+    if (err.status !== 404) failures.push({ name, err });
+    return null;
+  };
+  const leetifyFor = (who) =>
+    cachedJson(env, `cs2:leetify:${who.steam64 ?? who.leetifyId}`, CS2_PROFILE_MS, () => fetchLeetifyProfile(env, who)).catch(soft("Leetify"));
+  const faceitBySteam = (steam64) =>
+    cachedJson(env, `cs2:faceit:steam:${steam64}`, CS2_PROFILE_MS, () => fetchFaceitProfileBySteam(env, steam64)).catch(soft("FACEIT"));
+
+  let premier = null;
+  let faceit = null;
+  const steamLike = /7656\d{13}|steamcommunity\.com|leetify\.com/i.test(q);
+  const bySteam = async (who) => {
+    [premier, faceit] = await Promise.all([leetifyFor(who), who.steam64 ? faceitBySteam(who.steam64) : null]);
+    // A Leetify link: FACEIT through the Steam ID Leetify has.
+    if (!faceit && !who.steam64 && premier?.steam64) faceit = await faceitBySteam(premier.steam64);
+  };
+  if (steamLike) {
+    await bySteam(await resolveSteam(q));
+  } else {
+    // A FACEIT nickname (or link) first; FACEIT knows their Steam account, which finds Leetify.
+    faceit = await cachedJson(env, `cs2:faceit:${q.toLowerCase()}`, CS2_PROFILE_MS, () => fetchFaceitProfile(env, q)).catch(soft("FACEIT"));
+    if (faceit?.steam64) premier = await leetifyFor({ steam64: faceit.steam64 });
+    // Not on FACEIT: maybe a Steam custom URL name.
+    else if (!faceit && !/faceit\.com\//i.test(q)) {
+      const who = await resolveSteam(q).catch(() => null);
+      if (who) await bySteam(who);
+    }
+  }
+  if (!premier && !faceit) {
+    const failed = failures[0];
+    if (failed) {
+      throw new ApiError(
+        failed.err.status === 429 ? "Too many lookups right now. Try again in a minute." : `Couldn't reach ${failed.name} right now. Try again in a minute.`,
+        { status: failed.err.status === 429 ? 429 : 502 },
+      );
+    }
+    throw new ApiError("Couldn't find that player on Leetify or FACEIT. Check the link or nickname.", { status: 404, retryable: false });
+  }
+  return { premier, faceit };
+}
+
 /** CS2 profiles and scoreboards from Leetify and FACEIT. */
 async function cs2(env, parts, url) {
   const [, , source, sub, id] = parts;
   try {
+    if (source === "player" && !sub) return json(await cs2Player(env, url.searchParams.get("q")));
     if (source === "leetify" && !sub) {
       const who = await resolveSteam(url.searchParams.get("q"));
       const key = `cs2:leetify:${who.steam64 ?? who.leetifyId}`;
@@ -579,6 +641,7 @@ async function cs2(env, parts, url) {
       return fail(404, sub ? "Couldn't find that match." : err.message.startsWith("Couldn't") ? err.message : `${name} has no data for that player.`);
     }
     console.error("cs2 lookup failed", source, err.status, err.message);
+    if (source === "player") return fail(err.status === 429 ? 429 : 502, err.message);
     return fail(err.status === 429 ? 429 : 502, err.status === 429 ? "Too many lookups right now. Try again in a minute." : `Couldn't reach ${name} right now. Try again in a minute.`);
   }
   return fail(404, "Not found");

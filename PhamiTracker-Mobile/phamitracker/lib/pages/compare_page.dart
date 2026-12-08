@@ -58,7 +58,7 @@ List<CompareRow> compareRows(PlayerSummary me, PlayerSummary them) {
       theirs: theirGames.isEmpty ? null : net(theirGames),
     ));
     rows.add(CompareRow(
-      '${game.hasWins ? 'Wins' : 'Gains'} · last 10',
+      'Wins · last 10',
       myGames.isEmpty ? '—' : '${wins(myGames)}/${myGames.length}',
       theirGames.isEmpty ? '—' : '${wins(theirGames)}/${theirGames.length}',
       mine: myGames.isEmpty ? null : wins(myGames) / myGames.length,

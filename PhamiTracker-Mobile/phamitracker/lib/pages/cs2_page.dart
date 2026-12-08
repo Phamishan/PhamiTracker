@@ -34,11 +34,10 @@ class Cs2SearchPanel extends StatefulWidget {
 
 class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
   final _query = TextEditingController();
-  Cs2Source _source = Cs2Source.leetify;
   bool _busy = false;
   String? _error;
 
-  /// The last few lookups ({source, q, name}), on this phone only (what was searched, no data).
+  /// The last few lookups ({q, name, sources}), on this phone only (what was searched, no data).
   List<Map<String, String>> _recent = [];
   static const _recentKey = 'cs2.recent';
 
@@ -57,20 +56,20 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
     super.dispose();
   }
 
-  Future<void> _remember(Cs2Source source, String q, String name) async {
+  Future<void> _remember(String q, Cs2Player player) async {
     _recent = [
-      {'source': source.id, 'q': q, 'name': name},
-      ..._recent.where((r) => !(r['source'] == source.id && r['q']!.toLowerCase() == q.toLowerCase())),
+      {'q': q, 'name': player.name, 'sources': player.sources.map((s) => s.label).join(' · ')},
+      ..._recent.where((r) => r['q']!.toLowerCase() != q.toLowerCase()),
     ].take(8).toList();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_recentKey, jsonEncode(_recent));
     if (mounted) setState(() {});
   }
 
-  Future<void> _search(Cs2Source source, String q) async {
+  Future<void> _search(String q) async {
     q = q.trim();
     if (q.isEmpty) {
-      setState(() => _error = source == Cs2Source.leetify ? 'Paste a Steam profile link or Steam ID.' : 'Enter a FACEIT nickname.');
+      setState(() => _error = 'Paste a Steam link or Steam ID, or type a FACEIT nickname.');
       return;
     }
     FocusScope.of(context).unfocus();
@@ -79,10 +78,10 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
       _error = null;
     });
     try {
-      final profile = await AppScope.of(context).api.cs2Profile(source, q);
-      await _remember(source, q, profile.name);
+      final player = await AppScope.of(context).api.cs2Player(q);
+      await _remember(q, player);
       if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Cs2ProfilePage(profile: profile, query: q)));
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Cs2ProfilePage(player: player, query: q)));
     } on TrackerApiException catch (e) {
       setState(() => _error = e.message);
     } finally {
@@ -95,21 +94,13 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Cs2SourceFields(
-          source: _source,
-          controller: _query,
-          onSource: (s) => setState(() {
-            _source = s;
-            _error = null;
-          }),
-          onSubmitted: (q) => _search(_source, q),
-        ),
+        Cs2QueryField(controller: _query, onSubmitted: _search),
         if (_error != null) ...[
           const SizedBox(height: 18),
           Text(_error!, style: const TextStyle(color: AppColors.loss, fontWeight: FontWeight.w700)),
         ],
         const SizedBox(height: 28),
-        Cs2Button(label: 'Search', busy: _busy, onPressed: () => _search(_source, _query.text)),
+        Cs2Button(label: 'Search', busy: _busy, onPressed: () => _search(_query.text)),
         if (_recent.isNotEmpty) ...[
           const SectionTitle('Recent'),
           TrackerCard(
@@ -121,10 +112,14 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
                   for (final (i, r) in _recent.indexed) ...[
                     if (i > 0) const Divider(height: 1, indent: 18, endIndent: 18, color: AppColors.border),
                     ListTile(
-                      onTap: _busy ? null : () => _search(r['source'] == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify, r['q']!),
+                      onTap: _busy ? null : () => _search(r['q']!),
                       leading: const Cs2Logo(size: 20, color: cs2Color),
                       title: Text(r['name'] ?? r['q']!, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text((r['source'] == 'faceit' ? 'FACEIT' : 'Premier').toUpperCase(), style: AppText.label(size: 9, color: AppColors.textFaint)),
+                      // Older entries say which one source they were looked up on.
+                      subtitle: Text(
+                        (r['sources'] ?? (r['source'] == 'faceit' ? 'FACEIT' : 'Premier')).toUpperCase(),
+                        style: AppText.label(size: 9, color: AppColors.textFaint),
+                      ),
                       trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textFaint),
                     ),
                   ],
@@ -133,41 +128,46 @@ class _Cs2SearchPanelState extends State<Cs2SearchPanel> {
             ),
           ),
         ],
-        if (_source == Cs2Source.leetify) ...[const SizedBox(height: 24), const LeetifyAttribution()],
+        const SizedBox(height: 24),
+        const LeetifyAttribution(),
       ],
     );
   }
 }
 
-/// The source switch (Premier / FACEIT) and what to look up, for search and linking.
-class Cs2SourceFields extends StatelessWidget {
-  const Cs2SourceFields({super.key, required this.source, required this.controller, required this.onSource, required this.onSubmitted});
+/// What to look up, for search and linking: a Steam link / ID or a FACEIT nickname finds both.
+class Cs2QueryField extends StatelessWidget {
+  const Cs2QueryField({super.key, required this.controller, required this.onSubmitted});
 
-  final Cs2Source source;
   final TextEditingController controller;
-  final ValueChanged<Cs2Source> onSource;
   final ValueChanged<String> onSubmitted;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: controller,
-          autocorrect: false,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(labelText: source.hint, prefixIcon: const Icon(Icons.search_rounded)),
-          onSubmitted: onSubmitted,
-        ),
-        const SectionTitle('Source'),
-        SegmentToggle(
-          values: Cs2Source.values,
-          selected: source,
-          label: (s) => s.label,
-          onChanged: onSource,
-        ),
-      ],
+    return TextField(
+      controller: controller,
+      autocorrect: false,
+      textInputAction: TextInputAction.search,
+      decoration: const InputDecoration(labelText: 'Steam link, Steam ID or FACEIT nickname', prefixIcon: Icon(Icons.search_rounded)),
+      onSubmitted: onSubmitted,
+    );
+  }
+}
+
+/// Premier | FACEIT, when a player has both (the profile page and the CS2 tab).
+class Cs2ViewToggle extends StatelessWidget {
+  const Cs2ViewToggle({super.key, required this.player, required this.selected, required this.onChanged});
+
+  final Cs2Player player;
+  final Cs2Source selected;
+  final ValueChanged<Cs2Source> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (player.sources.length < 2) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SegmentToggle(values: player.sources, selected: selected, label: (s) => s.label, onChanged: onChanged),
     );
   }
 }
@@ -252,49 +252,54 @@ class _ViewOn extends StatelessWidget {
 
 /// A CS2 player's page.
 class Cs2ProfilePage extends StatefulWidget {
-  const Cs2ProfilePage({super.key, required this.profile, required this.query});
+  const Cs2ProfilePage({super.key, required this.player, required this.query, this.initialView});
 
-  final Cs2Profile profile;
+  final Cs2Player player;
 
   /// What was searched (to refresh).
   final String query;
+
+  /// The side to open on (e.g. FACEIT when opened from a FACEIT scoreboard).
+  final Cs2Source? initialView;
 
   @override
   State<Cs2ProfilePage> createState() => _Cs2ProfilePageState();
 }
 
 class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
-  late Cs2Profile _p = widget.profile;
+  late Cs2Player _player = widget.player;
+  late Cs2Source _view = widget.player.show(widget.initialView);
 
   Future<void> _refresh() async {
     try {
-      final p = await AppScope.of(context).api.cs2Profile(_p.source, widget.query);
-      if (mounted) setState(() => _p = p);
+      final p = await AppScope.of(context).api.cs2Player(widget.query);
+      if (mounted) setState(() => _player = p);
     } on TrackerApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
-  void _openMatch(Cs2Match m) => Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => Cs2MatchPage(source: _p.source, match: m, playerId: _p.source == Cs2Source.leetify ? _p.steam64 : _p.id),
+  void _openMatch(Cs2Profile p, Cs2Match m) => Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => Cs2MatchPage(source: p.source, match: m, playerId: p.source == Cs2Source.leetify ? p.steam64 : p.id),
       ));
 
   @override
   Widget build(BuildContext context) {
-    final p = _p;
-    final leetify = p.source == Cs2Source.leetify;
-    final state = AppScope.of(context);
-    final mine = state.cs2Profile;
-    // Head to head: your linked profile, from the same source, against someone else.
-    final canCompare = mine != null && mine.source == p.source && mine.id != p.id;
+    final player = _player;
+    final view = player.show(_view);
+    final p = player.of(view)!;
+    final leetify = view == Cs2Source.leetify;
+    final mine = AppScope.of(context).cs2Player;
+    // Head to head on the side showing: your profile there against theirs.
+    final canCompare = mine != null && mine.of(view) != null && !mine.isSame(player);
     return Scaffold(
       appBar: AppBar(
-        title: Text(p.name),
+        title: Text(player.name),
         actions: [
           if (canCompare)
             IconButton(
               tooltip: 'Compare with you',
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Cs2ComparePage(me: mine, them: p))),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Cs2ComparePage(me: mine.of(view)!, them: p))),
               icon: const Icon(Icons.compare_arrows_rounded, color: AppColors.textDim),
             ),
         ],
@@ -306,10 +311,11 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
           children: [
-            _Header(profile: p),
+            _Header(player: player),
+            Cs2ViewToggle(player: player, selected: view, onChanged: (s) => setState(() => _view = s)),
             if (p.matches.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Cs2SessionsCard(profile: p, player: p.name),
+              Cs2SessionsCard(key: ValueKey(view), profile: p, player: player.name),
             ],
             if (leetify && (p.aim != null || p.positioning != null || p.utility != null)) ...[
               const SectionTitle('Ratings'),
@@ -332,14 +338,15 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
                   children: [
                     for (final (i, m) in p.matches.take(MatchList.recentLimit).indexed) ...[
                       if (i > 0) const Divider(height: 1, indent: 18, endIndent: 18, color: AppColors.border),
-                      _MatchRow(match: m, onTap: () => _openMatch(m)),
+                      _MatchRow(match: m, onTap: () => _openMatch(p, m)),
                     ],
                   ],
                 ),
               ),
             const SizedBox(height: 16),
             _ViewOn(source: p.source, url: p.url),
-            if (leetify) ...[const SizedBox(height: 8), const LeetifyAttribution()],
+            // The header shows the Premier rating whichever side is open.
+            if (player.premier != null) ...[const SizedBox(height: 8), const LeetifyAttribution()],
           ],
         ),
       ),
@@ -347,45 +354,48 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
   }
 }
 
+/// The player and both ranks: CS Rating (Premier) and FACEIT level / Elo, whichever they have.
 class _Header extends StatelessWidget {
-  const _Header({required this.profile});
+  const _Header({required this.player});
 
-  final Cs2Profile profile;
+  final Cs2Player player;
 
   @override
   Widget build(BuildContext context) {
-    final p = profile;
-    final level = p.faceitLevel;
+    final premier = player.premier;
+    final faceit = player.faceit;
+    final level = faceit?.faceitLevel;
+    final where = [player.main.country?.toUpperCase(), faceit?.region ?? premier?.region].nonNulls.toSet();
     return TrackerCard(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(
         children: [
-          if (p.avatar != null)
-            CircleAvatar(radius: 32, backgroundImage: NetworkImage(p.avatar!), backgroundColor: AppColors.surfaceLow)
+          if (player.avatar != null)
+            CircleAvatar(radius: 32, backgroundImage: NetworkImage(player.avatar!), backgroundColor: AppColors.surfaceLow)
           else
             const CircleAvatar(radius: 32, backgroundColor: AppColors.surfaceLow, child: Icon(Icons.person_rounded, color: AppColors.textFaint)),
           const SizedBox(height: 10),
-          Text(p.name, style: AppText.display(22)),
-          if ([p.country?.toUpperCase(), p.region].nonNulls.isNotEmpty)
-            Text([p.country?.toUpperCase(), p.region].nonNulls.join(' · '), style: AppText.label(size: 10, color: AppColors.textFaint)),
+          Text(player.name, style: AppText.display(22)),
+          if (where.isNotEmpty) Text(where.join(' · '), style: AppText.label(size: 10, color: AppColors.textFaint)),
           const SizedBox(height: 16),
-          if (p.premier != null) ...[
-            Text('CS RATING · PREMIER', style: AppText.label()),
-            const SizedBox(height: 4),
-            Text(_number.format(p.premier), style: AppText.display(40, color: premierColor(p.premier!))),
-            const SizedBox(height: 14),
-          ],
           _centredFacts([
-            if (p.source == Cs2Source.faceit)
+            if (premier != null)
+              Fact(
+                'CS Rating · Premier',
+                premier.premier == null ? '—' : _number.format(premier.premier),
+                color: premier.premier == null ? AppColors.text : premierColor(premier.premier!),
+              ),
+            if (faceit != null)
               Fact(
                 'FACEIT',
-                level == null ? '—' : 'Level $level${p.faceitElo == null ? '' : ' · ${_number.format(p.faceitElo)}'}',
+                level == null ? '—' : 'Level $level${faceit.faceitElo == null ? '' : ' · ${_number.format(faceit.faceitElo)}'}',
                 color: level == null ? AppColors.text : faceitLevelColor(level),
               ),
-            if (p.source == Cs2Source.leetify) Fact('Wingman', skillGroup(p.wingman) ?? '—'),
-            if (p.winrate != null) Fact('Win rate', '${(p.winrate! * 100).round()}%'),
-            if (p.totalMatches != null) Fact('Matches', _number.format(p.totalMatches)),
           ]),
+          if (premier != null && skillGroup(premier.wingman) != null) ...[
+            const SizedBox(height: 10),
+            Text('WINGMAN · ${skillGroup(premier.wingman)}'.toUpperCase(), style: AppText.label(size: 10, color: AppColors.textFaint)),
+          ],
         ],
       ),
     );
@@ -488,9 +498,11 @@ class _Cs2MatchPageState extends State<Cs2MatchPage> {
     if (q == null || _opening != null) return;
     setState(() => _opening = player.name);
     try {
-      final profile = await AppScope.of(context).api.cs2Profile(widget.source, q);
+      final player = await AppScope.of(context).api.cs2Player(q);
       if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Cs2ProfilePage(profile: profile, query: q)));
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => Cs2ProfilePage(player: player, query: q, initialView: widget.source),
+      ));
     } on TrackerApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
@@ -631,15 +643,8 @@ class LinkCs2Page extends StatefulWidget {
 
 class _LinkCs2PageState extends State<LinkCs2Page> {
   final _query = TextEditingController();
-  Cs2Source? _source;
   bool _busy = false;
   String? _error;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _source ??= AppScope.of(context).cs2Link?.source ?? Cs2Source.leetify;
-  }
 
   @override
   void dispose() {
@@ -648,9 +653,8 @@ class _LinkCs2PageState extends State<LinkCs2Page> {
   }
 
   Future<void> _submit() async {
-    final source = _source!;
     if (_query.text.trim().isEmpty) {
-      setState(() => _error = source == Cs2Source.leetify ? 'Paste your Steam profile link or Steam ID.' : 'Enter your FACEIT nickname.');
+      setState(() => _error = 'Paste your Steam link or Steam ID, or type your FACEIT nickname.');
       return;
     }
     setState(() {
@@ -658,7 +662,7 @@ class _LinkCs2PageState extends State<LinkCs2Page> {
       _error = null;
     });
     try {
-      await AppScope.of(context).linkCs2(source, _query.text);
+      await AppScope.of(context).linkCs2(_query.text);
       if (mounted) Navigator.of(context).pop();
     } on TrackerApiException catch (e) {
       setState(() => _error = e.message);
@@ -669,7 +673,6 @@ class _LinkCs2PageState extends State<LinkCs2Page> {
 
   @override
   Widget build(BuildContext context) {
-    final source = _source ?? Cs2Source.leetify;
     return Scaffold(
       appBar: AppBar(title: const Text('Link CS2')),
       body: ListView(
@@ -688,15 +691,7 @@ class _LinkCs2PageState extends State<LinkCs2Page> {
             ),
           ),
           const SizedBox(height: 24),
-          Cs2SourceFields(
-            source: source,
-            controller: _query,
-            onSource: (s) => setState(() {
-              _source = s;
-              _error = null;
-            }),
-            onSubmitted: (_) => _submit(),
-          ),
+          Cs2QueryField(controller: _query, onSubmitted: (_) => _submit()),
           if (_error != null) ...[
             const SizedBox(height: 18),
             Text(_error!, style: const TextStyle(color: AppColors.loss, fontWeight: FontWeight.w700)),
@@ -704,14 +699,13 @@ class _LinkCs2PageState extends State<LinkCs2Page> {
           const SizedBox(height: 28),
           Cs2Button(label: 'Link', busy: _busy, onPressed: _submit),
           const SizedBox(height: 14),
-          Text(
-            source == Cs2Source.leetify
-                ? 'Paste the link to your Steam profile (or your Steam ID). Your Premier rating comes from Leetify, so you need a Leetify account.'
-                : 'Your FACEIT nickname, exactly as on FACEIT.',
+          const Text(
+            'Either one finds both: your Premier rating (from Leetify, which needs a Leetify account) and FACEIT.',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.4),
+            style: TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.4),
           ),
-          if (source == Cs2Source.leetify) ...[const SizedBox(height: 24), const LeetifyAttribution()],
+          const SizedBox(height: 24),
+          const LeetifyAttribution(),
         ],
       ),
     );
@@ -753,8 +747,9 @@ class Cs2Dashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final player = state.cs2Player;
     final p = state.cs2Profile;
-    if (p == null) {
+    if (player == null || p == null) {
       return TrackerCard(
         padding: const EdgeInsets.all(24),
         child: Center(
@@ -773,10 +768,11 @@ class Cs2Dashboard extends StatelessWidget {
           Text(state.cs2Error!, style: const TextStyle(color: AppColors.loss, fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
         ],
-        Cs2PlayerCard(profile: p, name: state.cs2Link?.name ?? p.name),
+        Cs2PlayerCard(profile: p, name: state.cs2Link?.name ?? player.name),
+        Cs2ViewToggle(player: player, selected: state.cs2View, onChanged: state.setCs2View),
         if (p.matches.isNotEmpty) ...[
           const SizedBox(height: 12),
-          Cs2SessionsCard(profile: p, player: state.cs2Link?.name ?? p.name),
+          Cs2SessionsCard(key: ValueKey(state.cs2View), profile: p, player: state.cs2Link?.name ?? player.name),
         ],
         if (leetify && (p.aim != null || p.positioning != null || p.utility != null)) ...[
           const SectionTitle('Ratings'),

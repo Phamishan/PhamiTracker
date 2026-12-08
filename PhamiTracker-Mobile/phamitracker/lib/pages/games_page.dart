@@ -103,7 +103,7 @@ class _GamesPageState extends State<GamesPage> {
                   FactGrid(columns: 3, [
                     Fact('Games', '${stat.matches}'),
                     Fact(
-                      game.hasWins ? 'Wins' : 'Gains',
+                      'Wins',
                       '${(stat.wins * 100 / stat.matches).round()}%',
                     ),
                     Fact('Avg', signed((stat.delta / stat.matches).round())),

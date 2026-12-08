@@ -146,7 +146,7 @@ class _Cs2AccountTile extends StatelessWidget {
               children: [
                 const Text('CS2', style: TextStyle(fontWeight: FontWeight.w900)),
                 Text(
-                  link == null ? 'Not linked' : '${link.name} · ${link.source.label}',
+                  link == null ? 'Not linked' : [link.name, ...?state.cs2Player?.sources.map((s) => s.label)].join(' · '),
                   style: const TextStyle(color: AppColors.textDim, fontSize: 13),
                 ),
               ],

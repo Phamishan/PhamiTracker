@@ -18,14 +18,15 @@ int? _int(Object? v) => v is num ? v.round() : int.tryParse('$v');
 double? _double(Object? v) => v is num ? v.toDouble() : double.tryParse('$v');
 DateTime? _time(Object? v) => v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
 
-/// Your own CS2 profile: only what to look up (source + Steam link / nickname) and the name.
+/// Your own CS2 profile: only what to look up (a Steam link / ID or FACEIT nickname) and the name.
 /// Leetify's data itself is never saved (its guidelines); it's fetched fresh each time.
 class Cs2Link {
   const Cs2Link({required this.source, required this.query, required this.name});
 
+  /// What the query was found as first (older links looked up one source only).
   final Cs2Source source;
 
-  /// The Steam link / Steam ID (Leetify) or FACEIT nickname that was linked.
+  /// The Steam link / Steam ID or FACEIT nickname that was linked; it finds both sides.
   final String query;
   final String name;
 
@@ -38,7 +39,43 @@ class Cs2Link {
       );
 }
 
-/// A CS2 player (GET /v1/cs2/leetify or /v1/cs2/faceit).
+/// One CS2 player, both sides (GET /v1/cs2/player): Premier from Leetify and FACEIT, found from
+/// either a Steam link or a FACEIT nickname. Either side may be missing, never both.
+class Cs2Player {
+  const Cs2Player({this.premier, this.faceit}) : assert(premier != null || faceit != null);
+
+  final Cs2Profile? premier;
+  final Cs2Profile? faceit;
+
+  /// The side the name and picture come from (Premier when there is one).
+  Cs2Profile get main => premier ?? faceit!;
+  String get name => main.name;
+  String? get avatar => premier?.avatar ?? faceit?.avatar;
+
+  Cs2Profile? of(Cs2Source source) => source == Cs2Source.leetify ? premier : faceit;
+
+  /// The sides there are, Premier first.
+  List<Cs2Source> get sources => [if (premier != null) Cs2Source.leetify, if (faceit != null) Cs2Source.faceit];
+
+  /// [wanted] if there's data for it, otherwise the first side there is.
+  Cs2Source show(Cs2Source? wanted) => wanted != null && of(wanted) != null ? wanted : sources.first;
+
+  /// Both sides are the same person when the Steam account or a profile id matches.
+  bool isSame(Cs2Player other) {
+    final steam = main.steam64 ?? faceit?.steam64;
+    final otherSteam = other.main.steam64 ?? other.faceit?.steam64;
+    if (steam != null && steam == otherSteam) return true;
+    return (premier != null && premier!.id == other.premier?.id) || (faceit != null && faceit!.id == other.faceit?.id);
+  }
+
+  factory Cs2Player.fromJson(Map<String, dynamic> json) {
+    Cs2Profile? side(Object? v, String source) =>
+        v is Map<String, dynamic> ? Cs2Profile.fromJson({...v, 'source': source}) : null;
+    return Cs2Player(premier: side(json['premier'], 'leetify'), faceit: side(json['faceit'], 'faceit'));
+  }
+}
+
+/// A CS2 player from one source (one side of a [Cs2Player]).
 class Cs2Profile {
   const Cs2Profile({
     required this.source,

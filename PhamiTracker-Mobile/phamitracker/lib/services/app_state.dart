@@ -150,6 +150,8 @@ class AppState extends ChangeNotifier {
     cs2Tab = _prefs.getString('game') == 'cs2';
     final cs2 = _prefs.getString('cs2.link');
     if (cs2 != null) cs2Link = Cs2Link.fromJson(jsonDecode(cs2) as Map<String, dynamic>);
+    final view = _prefs.getString('cs2.view');
+    if (view != null) _cs2View = view == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify;
     for (final game in Game.values) {
       final account = _prefs.getString('account.${game.id}');
       if (account != null)
@@ -393,8 +395,23 @@ class AppState extends ChangeNotifier {
   bool cs2Tab = false;
   Cs2Link? cs2Link;
 
-  /// Your CS2 profile, fetched fresh (kept in memory only).
-  Cs2Profile? cs2Profile;
+  /// Your CS2 player (Premier and FACEIT), fetched fresh (kept in memory only).
+  Cs2Player? cs2Player;
+
+  /// Which side the CS2 tab shows (remembered).
+  Cs2Source get cs2View => cs2Player?.show(_cs2View) ?? _cs2View ?? Cs2Source.leetify;
+  Cs2Source? _cs2View;
+
+  /// Your profile on the side the CS2 tab shows.
+  Cs2Profile? get cs2Profile => cs2Player?.of(cs2View);
+
+  void setCs2View(Cs2Source source) {
+    if (_cs2View == source) return;
+    _cs2View = source;
+    _prefs.setString('cs2.view', source.id);
+    notifyListeners();
+  }
+
   String? cs2Error;
   bool cs2Loading = false;
   DateTime? _cs2FetchedAt;
@@ -407,11 +424,12 @@ class AppState extends ChangeNotifier {
     refreshCs2();
   }
 
-  /// Looks the profile up and remembers it as yours. Throws [TrackerApiException] if not found.
-  Future<void> linkCs2(Cs2Source source, String query) async {
-    final profile = await api.cs2Profile(source, query.trim());
-    cs2Link = Cs2Link(source: source, query: query.trim(), name: profile.name);
-    cs2Profile = profile;
+  /// Looks the player up (both sides) and remembers them as you. Throws [TrackerApiException] if
+  /// neither Leetify nor FACEIT has them.
+  Future<void> linkCs2(String query) async {
+    final player = await api.cs2Player(query.trim());
+    cs2Link = Cs2Link(source: player.sources.first, query: query.trim(), name: player.name);
+    cs2Player = player;
     cs2Error = null;
     _cs2FetchedAt = DateTime.now();
     cs2Tab = true;
@@ -422,7 +440,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> unlinkCs2() async {
     cs2Link = null;
-    cs2Profile = null;
+    cs2Player = null;
     cs2Error = null;
     await _prefs.remove('cs2.link');
     notifyListeners();
@@ -434,11 +452,11 @@ class AppState extends ChangeNotifier {
     final link = cs2Link;
     if (link == null || cs2Loading) return;
     final fetched = _cs2FetchedAt;
-    if (!force && cs2Profile != null && fetched != null && DateTime.now().difference(fetched) < const Duration(minutes: 2)) return;
+    if (!force && cs2Player != null && fetched != null && DateTime.now().difference(fetched) < const Duration(minutes: 2)) return;
     cs2Loading = true;
     notifyListeners();
     try {
-      cs2Profile = await api.cs2Profile(link.source, link.query);
+      cs2Player = await api.cs2Player(link.query);
       cs2Error = null;
       _cs2FetchedAt = DateTime.now();
     } on TrackerApiException catch (e) {
