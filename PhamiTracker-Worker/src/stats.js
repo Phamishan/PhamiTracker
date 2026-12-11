@@ -13,6 +13,11 @@ export const gameTitle = (game) => ({ apex: "Apex", valorant: "VALORANT", lol: "
 /** Games whose accounts have a Riot tag (Name#TAG). */
 export const hasTag = (game) => game === "valorant" || game === "lol";
 
+export function lookupOf(player, state) {
+  if (!hasTag(player.game)) return { name: player.name, tag: null };
+  return { name: state?.name ?? player.name, tag: state?.tag ?? player.tag };
+}
+
 /** Local calendar day (YYYY-MM-DD) of `ts` for a client `tzOffset` minutes east of UTC. */
 export function dayKey(ts, tzOffset) {
   return new Date(ts + tzOffset * MINUTE).toISOString().slice(0, 10);

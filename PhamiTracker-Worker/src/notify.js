@@ -4,7 +4,7 @@
 
 import { liveActivitiesEnabled, sendApns, sessionAttributes } from "./live.js";
 import { rankLabel } from "./poller.js";
-import { hasTag, sessionIdleMs, unitFor } from "./stats.js";
+import { hasTag, sessionIdleMs, unitFor, lookupOf } from "./stats.js";
 
 const MINUTES = 60_000;
 // A session ends this long after the last game (same as Live Activities).
@@ -363,12 +363,17 @@ export async function notifyFollowers(
   };
   // Tapping it opens their profile: the lookup the app runs for a search (PlayerQuery).
   const saved = typeof player.state === "string" ? JSON.parse(player.state || "null") : player.state;
+  const current = state ?? saved;
+  const lookup = lookupOf(player, current);
+  const shown = current?.name ?? player.name;
   const profile = {
     game: player.game,
-    name: state?.name ?? saved?.name ?? player.name,
-    ...(hasTag(player.game) ? { tag: state?.tag ?? saved?.tag ?? player.tag } : {}),
+    name: lookup.name,
+    ...(hasTag(player.game) ? { tag: lookup.tag } : {}),
     platform: player.platform,
     ...(player.region ? { region: player.region } : {}),
+    // Shown on the page; the lookup above is what finds them.
+    displayName: hasTag(player.game) && current?.tag ? `${shown}#${current.tag}` : shown,
   };
   let sent = 0;
   for (const event of events) {

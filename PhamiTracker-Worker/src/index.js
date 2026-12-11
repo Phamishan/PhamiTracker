@@ -65,7 +65,15 @@ import {
   resolveSteam,
 } from "./cs2.js";
 import { getApexSeason } from "./seasons.js";
-import { characterStats, hasTag, latestSession, mapStats, periodStats, summarize } from "./stats.js";
+import {
+  characterStats,
+  hasTag,
+  latestSession,
+  mapStats,
+  periodStats,
+  summarize,
+  lookupOf,
+} from "./stats.js";
 
 const DAY = 86_400_000;
 // An app/widget asking for data more than this long after the last poll triggers a live poll.
@@ -741,7 +749,7 @@ async function leaderboard(request, env) {
         tag: hasTag(game) ? state?.tag ?? p.tag : null,
         // What to look them up by. The shown name can differ (an Apex display name vs the account
         // name), and searching the display name can find someone else.
-        lookup: { name: p.name, tag: hasTag(game) ? p.tag : null },
+        lookup: lookupOf(p, state),
         platform: p.platform,
         region: p.region || null,
         rank: rankLabel(game, state),

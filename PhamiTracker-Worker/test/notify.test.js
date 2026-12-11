@@ -283,7 +283,9 @@ test("following a player: register, then their rank up is pushed as a normal not
   // Tapping it opens their profile.
   assert.equal(rankUp.body.open, "player");
   assert.equal(rankUp.body.player.game, "apex");
-  assert.equal(rankUp.body.player.name, "PH4M1");
+  // Looked up by the account it was tracked by, shown by its in-game name.
+  assert.equal(rankUp.body.player.name, player.name);
+  assert.equal(rankUp.body.player.displayName, "PH4M1");
   assert.equal(rankUp.body.player.platform, "PC");
 
   // Favourite-only players are checked every 5 minutes at most.

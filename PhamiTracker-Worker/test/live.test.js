@@ -379,3 +379,11 @@ test("leaderboard: a row is looked up by the account name, not the display name"
   assert.equal(res.rows[0].name, "meeji");
   assert.deepEqual(res.rows[0].lookup, { name: "m4jg44rd", tag: null });
 });
+
+test("looking a player up again: Apex by the tracked account, Riot games by their current Riot ID", async () => {
+  const { lookupOf } = await import("../src/stats.js");
+  assert.deepEqual(lookupOf({ game: "apex", name: "m4jg44rd", tag: "" }, { name: "meeji" }), { name: "m4jg44rd", tag: null });
+  // Renamed since it was first tracked: the new Riot ID finds them.
+  assert.deepEqual(lookupOf({ game: "valorant", name: "oldname", tag: "euw" }, { name: "NewName", tag: "EUW" }), { name: "NewName", tag: "EUW" });
+  assert.deepEqual(lookupOf({ game: "lol", name: "pray", tag: "1551" }, null), { name: "pray", tag: "1551" });
+});

@@ -157,3 +157,7 @@
   - Favourites sync retries if it fails
   - Locked to portrait
   - Rank Goal widget counts down for every game
+- 1.1.8 - 11/12/2026
+  - Wrapped shows wins and losses
+  - Fixed the game switcher layout
+  - Fixed leaderboard and notifications opening the wrong player

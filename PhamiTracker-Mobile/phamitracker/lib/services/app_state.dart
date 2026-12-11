@@ -149,9 +149,11 @@ class AppState extends ChangeNotifier {
     _game = Game.fromId(_prefs.getString('game'));
     cs2Tab = _prefs.getString('game') == 'cs2';
     final cs2 = _prefs.getString('cs2.link');
-    if (cs2 != null) cs2Link = Cs2Link.fromJson(jsonDecode(cs2) as Map<String, dynamic>);
+    if (cs2 != null)
+      cs2Link = Cs2Link.fromJson(jsonDecode(cs2) as Map<String, dynamic>);
     final view = _prefs.getString('cs2.view');
-    if (view != null) _cs2View = view == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify;
+    if (view != null)
+      _cs2View = view == 'faceit' ? Cs2Source.faceit : Cs2Source.leetify;
     for (final game in Game.values) {
       final account = _prefs.getString('account.${game.id}');
       if (account != null)
@@ -161,7 +163,9 @@ class AppState extends ChangeNotifier {
       _climbRange[game] = ClimbRange.fromName(
         _prefs.getString('climb.${game.id}'),
       );
-      _statsRange[game] = StatsRange.fromName(_prefs.getString('stats.${game.id}'));
+      _statsRange[game] = StatsRange.fromName(
+        _prefs.getString('stats.${game.id}'),
+      );
       final goal = _prefs.getString('goal.${game.id}');
       if (goal != null)
         goals[game] = RankGoal.fromJson(
@@ -169,8 +173,9 @@ class AppState extends ChangeNotifier {
         );
     }
     List<PlayerQuery> queries(String key) => [
-          for (final q in jsonDecode(_prefs.getString(key) ?? '[]') as List) PlayerQuery.fromJson(q as Map<String, dynamic>),
-        ];
+      for (final q in jsonDecode(_prefs.getString(key) ?? '[]') as List)
+        PlayerQuery.fromJson(q as Map<String, dynamic>),
+    ];
     recentSearches.addAll(queries('search.recent'));
     favorites.addAll(queries('search.favorites'));
 
@@ -187,7 +192,8 @@ class AppState extends ChangeNotifier {
     recentSearches
       ..removeWhere((q) => q.key == query.key)
       ..insert(0, query);
-    if (recentSearches.length > maxRecentSearches) recentSearches.removeRange(maxRecentSearches, recentSearches.length);
+    if (recentSearches.length > maxRecentSearches)
+      recentSearches.removeRange(maxRecentSearches, recentSearches.length);
     // Keep a favourite's name in step with how the API spells it.
     final fav = favorites.indexWhere((q) => q.key == query.key);
     if (fav >= 0) favorites[fav] = query;
@@ -204,7 +210,8 @@ class AppState extends ChangeNotifier {
     _saveSearches();
   }
 
-  bool isFavorite(PlayerQuery query) => favorites.any((q) => q.key == query.key);
+  bool isFavorite(PlayerQuery query) =>
+      favorites.any((q) => q.key == query.key);
 
   void toggleFavorite(PlayerQuery query) {
     if (isFavorite(query)) {
@@ -255,7 +262,11 @@ class AppState extends ChangeNotifier {
   bool _syncPending = false;
   int _syncAttempts = 0;
   Timer? _syncRetry;
-  static const _syncBackoff = [Duration(seconds: 30), Duration(minutes: 2), Duration(minutes: 10)];
+  static const _syncBackoff = [
+    Duration(seconds: 30),
+    Duration(minutes: 2),
+    Duration(minutes: 10),
+  ];
 
   Future<void> _syncNotifications() async {
     final token = _pushToken;
@@ -269,10 +280,15 @@ class AppState extends ChangeNotifier {
         goals: [
           for (final MapEntry(key: game, value: goal) in goals.entries)
             if (accounts[game] case final account?)
-              {'playerId': account.playerId, 'label': goal.label, 'targetScore': goal.targetScore},
+              {
+                'playerId': account.playerId,
+                'label': goal.label,
+                'targetScore': goal.targetScore,
+              },
         ],
         accounts: [
-          for (final MapEntry(key: game, value: account) in accounts.entries) {'game': game.id, 'playerId': account.playerId},
+          for (final MapEntry(key: game, value: account) in accounts.entries)
+            {'game': game.id, 'playerId': account.playerId},
         ],
       );
       _syncPending = false;
@@ -281,15 +297,22 @@ class AppState extends ChangeNotifier {
     } on TrackerApiException {
       // Offline or the worker is down: try again shortly, and whenever the app comes back.
       _syncPending = true;
-      final wait = _syncBackoff[_syncAttempts.clamp(0, _syncBackoff.length - 1)];
+      final wait =
+          _syncBackoff[_syncAttempts.clamp(0, _syncBackoff.length - 1)];
       _syncAttempts++;
       _syncRetry = Timer(wait, () => unawaited(_syncNotifications()));
     }
   }
 
   void _saveSearches() {
-    _prefs.setString('search.recent', jsonEncode([for (final q in recentSearches) q.toJson()]));
-    _prefs.setString('search.favorites', jsonEncode([for (final q in favorites) q.toJson()]));
+    _prefs.setString(
+      'search.recent',
+      jsonEncode([for (final q in recentSearches) q.toJson()]),
+    );
+    _prefs.setString(
+      'search.favorites',
+      jsonEncode([for (final q in favorites) q.toJson()]),
+    );
     notifyListeners();
   }
 
@@ -298,7 +321,9 @@ class AppState extends ChangeNotifier {
   /// Returns false (and stays off) when iOS doesn't allow it: older than 17.2, or Live
   /// Activities turned off for PhamiTracker in iOS Settings.
   Future<bool> setLiveActivityEnabled(bool enabled) async {
-    if (enabled && !(await liveActivities.supported() && await liveActivities.allowed())) return false;
+    if (enabled &&
+        !(await liveActivities.supported() && await liveActivities.allowed()))
+      return false;
     liveActivityEnabled = enabled;
     await _prefs.setBool('live.enabled', enabled);
     notifyListeners();
@@ -309,7 +334,12 @@ class AppState extends ChangeNotifier {
   /// Saves the accounts for native code first (it reads them from the App Group), then
   /// registers or unregisters this phone with the worker.
   Future<void> _syncLive() async {
-    await _widgets.sync(config: api.config, accounts: accounts, goals: goals, summaries: summaries);
+    await _widgets.sync(
+      config: api.config,
+      accounts: accounts,
+      goals: goals,
+      summaries: summaries,
+    );
     await liveActivities.setEnabled(liveActivityEnabled);
   }
 
@@ -317,8 +347,16 @@ class AppState extends ChangeNotifier {
   void _followPredatorCutoff(Game game) {
     final goal = goals[game];
     final cutoff = summaries[game]?.predator?.cutoff;
-    if (goal == null || goal.label != apexPredatorGoal || cutoff == null || cutoff == goal.targetScore) return;
-    final updated = RankGoal(label: goal.label, targetScore: cutoff, startScore: goal.startScore.clamp(0, cutoff));
+    if (goal == null ||
+        goal.label != apexPredatorGoal ||
+        cutoff == null ||
+        cutoff == goal.targetScore)
+      return;
+    final updated = RankGoal(
+      label: goal.label,
+      targetScore: cutoff,
+      startScore: goal.startScore.clamp(0, cutoff),
+    );
     goals[game] = updated;
     _prefs.setString('goal.${game.id}', jsonEncode(updated.toJson()));
     unawaited(_syncNotifications());
@@ -351,7 +389,9 @@ class AppState extends ChangeNotifier {
     // Season/act resets aren't a climb.
     if (s.matches.isNotEmpty && s.matches.first.isAdjustment) return;
     final goal = goals[game];
-    if (goal != null && score >= goal.targetScore && beforeScore < goal.targetScore) {
+    if (goal != null &&
+        score >= goal.targetScore &&
+        beforeScore < goal.targetScore) {
       celebration = Celebration(
         game: game,
         title: 'Goal reached',
@@ -359,7 +399,12 @@ class AppState extends ChangeNotifier {
         image: goalIconUrl(game, goal.targetScore, label: goal.label),
       );
     } else if (rank != before['rank']) {
-      celebration = Celebration(game: game, title: 'Rank up', rank: rank, image: s.rank.image);
+      celebration = Celebration(
+        game: game,
+        title: 'Rank up',
+        rank: rank,
+        image: s.rank.image,
+      );
     }
   }
 
@@ -399,7 +444,8 @@ class AppState extends ChangeNotifier {
   Cs2Player? cs2Player;
 
   /// Which side the CS2 tab shows (remembered).
-  Cs2Source get cs2View => cs2Player?.show(_cs2View) ?? _cs2View ?? Cs2Source.leetify;
+  Cs2Source get cs2View =>
+      _cs2View ?? cs2Player?.sources.first ?? Cs2Source.leetify;
   Cs2Source? _cs2View;
 
   /// Your profile on the side the CS2 tab shows.
@@ -428,7 +474,11 @@ class AppState extends ChangeNotifier {
   /// neither Leetify nor FACEIT has them.
   Future<void> linkCs2(String query) async {
     final player = await api.cs2Player(query.trim());
-    cs2Link = Cs2Link(source: player.sources.first, query: query.trim(), name: player.name);
+    cs2Link = Cs2Link(
+      source: player.sources.first,
+      query: query.trim(),
+      name: player.name,
+    );
     cs2Player = player;
     cs2Error = null;
     _cs2FetchedAt = DateTime.now();
@@ -452,7 +502,11 @@ class AppState extends ChangeNotifier {
     final link = cs2Link;
     if (link == null || cs2Loading) return;
     final fetched = _cs2FetchedAt;
-    if (!force && cs2Player != null && fetched != null && DateTime.now().difference(fetched) < const Duration(minutes: 2)) return;
+    if (!force &&
+        cs2Player != null &&
+        fetched != null &&
+        DateTime.now().difference(fetched) < const Duration(minutes: 2))
+      return;
     cs2Loading = true;
     notifyListeners();
     try {
@@ -501,7 +555,11 @@ class AppState extends ChangeNotifier {
   /// Pull-to-refresh: everything, including the selected chart range.
   Future<void> refreshAll() async {
     if (cs2Tab) return refreshCs2(force: true);
-    await Future.wait([refresh(), _loadClimb(_game, force: true), _loadBreakdown(_game, force: true)]);
+    await Future.wait([
+      refresh(),
+      _loadClimb(_game, force: true),
+      _loadBreakdown(_game, force: true),
+    ]);
   }
 
   Future<void> _loadApexMaps() async {
@@ -610,7 +668,12 @@ class AppState extends ChangeNotifier {
 
 /// Something worth confetti: a rank up or a reached goal.
 class Celebration {
-  const Celebration({required this.game, required this.title, required this.rank, this.image});
+  const Celebration({
+    required this.game,
+    required this.title,
+    required this.rank,
+    this.image,
+  });
 
   final Game game;
   final String title;

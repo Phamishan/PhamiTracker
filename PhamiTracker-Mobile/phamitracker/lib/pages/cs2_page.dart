@@ -154,20 +154,74 @@ class Cs2QueryField extends StatelessWidget {
   }
 }
 
-/// Premier | FACEIT, when a player has both (the profile page and the CS2 tab).
+/// Premier | FACEIT tabs (always both: a side they don't have says why).
 class Cs2ViewToggle extends StatelessWidget {
-  const Cs2ViewToggle({super.key, required this.player, required this.selected, required this.onChanged});
+  const Cs2ViewToggle({super.key, required this.selected, required this.onChanged});
 
-  final Cs2Player player;
   final Cs2Source selected;
   final ValueChanged<Cs2Source> onChanged;
 
   @override
+  Widget build(BuildContext context) =>
+      SegmentToggle(values: Cs2Source.values, selected: selected, label: (s) => s.label, onChanged: onChanged);
+}
+
+class Cs2PlayerView extends StatelessWidget {
+  const Cs2PlayerView({super.key, required this.player, required this.name, required this.view, required this.onView});
+
+  final Cs2Player player;
+  final String name;
+  final Cs2Source view;
+  final ValueChanged<Cs2Source> onView;
+
+  @override
   Widget build(BuildContext context) {
-    if (player.sources.length < 2) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: SegmentToggle(values: player.sources, selected: selected, label: (s) => s.label, onChanged: onChanged),
+    final p = player.of(view);
+    final leetify = view == Cs2Source.leetify;
+    final maps = p == null ? const <Cs2MapStat>[] : Cs2MapStat.from(p.matches);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Cs2ViewToggle(selected: view, onChanged: onView),
+        const SizedBox(height: 12),
+        if (p == null)
+          TrackerCard(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
+            child: Column(
+              children: [
+                const Cs2Logo(size: 32, color: AppColors.textFaint),
+                const SizedBox(height: 14),
+                Text(
+                  leetify
+                      ? 'No Premier data for $name. Premier ratings come from Leetify, so they need a Leetify account.'
+                      : '$name isn\'t on FACEIT.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textDim, height: 1.4),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          Cs2PlayerCard(profile: p, name: name),
+          if (p.matches.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Cs2SessionsCard(key: ValueKey(view), profile: p, player: name),
+          ],
+          if (leetify && (p.aim != null || p.positioning != null || p.utility != null)) ...[
+            const SectionTitle('Ratings'),
+            Cs2RatingsCard(profile: p),
+          ],
+          SectionTitle(MatchList.title(p.matches.length)),
+          Cs2MatchList(profile: p),
+          if (maps.isNotEmpty) ...[
+            const SectionTitle('By Map'),
+            Cs2MapCard(maps: maps),
+          ],
+          const SizedBox(height: 16),
+          _ViewOn(source: p.source, url: p.url),
+          if (leetify) ...[const SizedBox(height: 8), const LeetifyAttribution()],
+        ],
+      ],
     );
   }
 }
@@ -279,19 +333,13 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
     }
   }
 
-  void _openMatch(Cs2Profile p, Cs2Match m) => Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => Cs2MatchPage(source: p.source, match: m, playerId: p.source == Cs2Source.leetify ? p.steam64 : p.id),
-      ));
-
   @override
   Widget build(BuildContext context) {
     final player = _player;
-    final view = player.show(_view);
-    final p = player.of(view)!;
-    final leetify = view == Cs2Source.leetify;
     final mine = AppScope.of(context).cs2Player;
-    // Head to head on the side showing: your profile there against theirs.
-    final canCompare = mine != null && mine.of(view) != null && !mine.isSame(player);
+    // Head to head on the tab showing: your profile there against theirs.
+    final theirs = player.of(_view);
+    final canCompare = mine != null && theirs != null && mine.of(_view) != null && !mine.isSame(player);
     return Scaffold(
       appBar: AppBar(
         title: Text(player.name),
@@ -299,7 +347,7 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
           if (canCompare)
             IconButton(
               tooltip: 'Compare with you',
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Cs2ComparePage(me: mine.of(view)!, them: p))),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Cs2ComparePage(me: mine.of(_view)!, them: theirs))),
               icon: const Icon(Icons.compare_arrows_rounded, color: AppColors.textDim),
             ),
         ],
@@ -311,101 +359,13 @@ class _Cs2ProfilePageState extends State<Cs2ProfilePage> {
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
           children: [
-            _Header(player: player),
-            Cs2ViewToggle(player: player, selected: view, onChanged: (s) => setState(() => _view = s)),
-            if (p.matches.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Cs2SessionsCard(key: ValueKey(view), profile: p, player: player.name),
-            ],
-            if (leetify && (p.aim != null || p.positioning != null || p.utility != null)) ...[
-              const SectionTitle('Ratings'),
-              TrackerCard(
-                child: FactGrid(columns: 3, [
-                  // Leetify's 0-100 scores, named and shown as Leetify does ("Aim 78", no %).
-                  Fact('Aim', p.aim == null ? '—' : '${p.aim!.round()}'),
-                  Fact('Positioning', p.positioning == null ? '—' : '${p.positioning!.round()}'),
-                  Fact('Utility', p.utility == null ? '—' : '${p.utility!.round()}'),
-                ]),
-              ),
-            ],
-            SectionTitle(MatchList.title(p.matches.length)),
-            if (p.matches.isEmpty)
-              const TrackerCard(child: Text('No recent matches.', style: TextStyle(color: AppColors.textDim)))
-            else
-              TrackerCard(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  children: [
-                    for (final (i, m) in p.matches.take(MatchList.recentLimit).indexed) ...[
-                      if (i > 0) const Divider(height: 1, indent: 18, endIndent: 18, color: AppColors.border),
-                      _MatchRow(match: m, onTap: () => _openMatch(p, m)),
-                    ],
-                  ],
-                ),
-              ),
-            const SizedBox(height: 16),
-            _ViewOn(source: p.source, url: p.url),
-            // The header shows the Premier rating whichever side is open.
-            if (player.premier != null) ...[const SizedBox(height: 8), const LeetifyAttribution()],
+            Cs2PlayerView(player: player, name: player.name, view: _view, onView: (s) => setState(() => _view = s)),
           ],
         ),
       ),
     );
   }
 }
-
-/// The player and both ranks: CS Rating (Premier) and FACEIT level / Elo, whichever they have.
-class _Header extends StatelessWidget {
-  const _Header({required this.player});
-
-  final Cs2Player player;
-
-  @override
-  Widget build(BuildContext context) {
-    final premier = player.premier;
-    final faceit = player.faceit;
-    final level = faceit?.faceitLevel;
-    final where = [player.main.country?.toUpperCase(), faceit?.region ?? premier?.region].nonNulls.toSet();
-    return TrackerCard(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      child: Column(
-        children: [
-          if (player.avatar != null)
-            CircleAvatar(radius: 32, backgroundImage: NetworkImage(player.avatar!), backgroundColor: AppColors.surfaceLow)
-          else
-            const CircleAvatar(radius: 32, backgroundColor: AppColors.surfaceLow, child: Icon(Icons.person_rounded, color: AppColors.textFaint)),
-          const SizedBox(height: 10),
-          Text(player.name, style: AppText.display(22)),
-          if (where.isNotEmpty) Text(where.join(' · '), style: AppText.label(size: 10, color: AppColors.textFaint)),
-          const SizedBox(height: 16),
-          _centredFacts([
-            if (premier != null)
-              Fact(
-                'CS Rating · Premier',
-                premier.premier == null ? '—' : _number.format(premier.premier),
-                color: premier.premier == null ? AppColors.text : premierColor(premier.premier!),
-              ),
-            if (faceit != null)
-              Fact(
-                'FACEIT',
-                level == null ? '—' : 'Level $level${faceit.faceitElo == null ? '' : ' · ${_number.format(faceit.faceitElo)}'}',
-                color: level == null ? AppColors.text : faceitLevelColor(level),
-              ),
-          ]),
-          if (premier != null && skillGroup(premier.wingman) != null) ...[
-            const SizedBox(height: 10),
-            Text('WINGMAN · ${skillGroup(premier.wingman)}'.toUpperCase(), style: AppText.label(size: 10, color: AppColors.textFaint)),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Two columns, but a single card (e.g. just the FACEIT level) sits in the middle.
-Widget _centredFacts(List<Widget> facts) => facts.length == 1
-    ? Row(children: [const Spacer(), Expanded(flex: 2, child: facts.single), const Spacer()])
-    : FactGrid(columns: 2, facts);
 
 class _MatchRow extends StatelessWidget {
   const _MatchRow({required this.match, this.onTap});
@@ -748,8 +708,7 @@ class Cs2Dashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = state.cs2Player;
-    final p = state.cs2Profile;
-    if (player == null || p == null) {
+    if (player == null) {
       return TrackerCard(
         padding: const EdgeInsets.all(24),
         child: Center(
@@ -759,8 +718,6 @@ class Cs2Dashboard extends StatelessWidget {
         ),
       );
     }
-    final leetify = p.source == Cs2Source.leetify;
-    final maps = Cs2MapStat.from(p.matches);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -768,25 +725,7 @@ class Cs2Dashboard extends StatelessWidget {
           Text(state.cs2Error!, style: const TextStyle(color: AppColors.loss, fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
         ],
-        Cs2PlayerCard(profile: p, name: state.cs2Link?.name ?? player.name),
-        Cs2ViewToggle(player: player, selected: state.cs2View, onChanged: state.setCs2View),
-        if (p.matches.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Cs2SessionsCard(key: ValueKey(state.cs2View), profile: p, player: state.cs2Link?.name ?? player.name),
-        ],
-        if (leetify && (p.aim != null || p.positioning != null || p.utility != null)) ...[
-          const SectionTitle('Ratings'),
-          Cs2RatingsCard(profile: p),
-        ],
-        SectionTitle(MatchList.title(p.matches.length)),
-        Cs2MatchList(profile: p),
-        if (maps.isNotEmpty) ...[
-          const SectionTitle('By Map'),
-          Cs2MapCard(maps: maps),
-        ],
-        const SizedBox(height: 16),
-        _ViewOn(source: p.source, url: p.url),
-        if (leetify) ...[const SizedBox(height: 8), const LeetifyAttribution()],
+        Cs2PlayerView(player: player, name: state.cs2Link?.name ?? player.name, view: state.cs2View, onView: state.setCs2View),
       ],
     );
   }
